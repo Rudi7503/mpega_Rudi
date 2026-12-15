@@ -232,15 +232,16 @@ _mp3_imdct36_win_ov_mac:
 ;   - Rueckgabewert in d0: aktualisierte ov_mask fuer den naechsten Frame.
 _mp3_imdct36_all_asm:
         movem.l d2-d7/a2-a6,-(sp)
-        suba.w  #24,sp
+        suba.w  #32,sp
         ; 0(sp)=s, 4(sp)=in_s, 8(sp)=ov_s, 12(sp)=ts_col, 16(sp)=ov_mask, 20(sp)=s_limit
-        ; args at 44 + 24 + 4 = 72(sp)
+        ; 24(sp)=k_cnt (0/1/2 fuer 6/12/18 Taps), 28(sp)=c_skip (48/24/0)
+        ; args at 44 + 32 + 4 = 80(sp)
         clr.l   0(sp)           ; s = 0
-        move.l  72(sp),4(sp)    ; in_s = &in_q18[0][0]
-        move.l  88(sp),8(sp)    ; ov_s = &ov_ch[0][0]
-        move.l  92(sp),12(sp)   ; ts_col = &time_samples_q16[0][0]
-        move.l  96(sp),16(sp)   ; ov_mask
-        move.l  100(sp),20(sp)  ; s_limit
+        move.l  80(sp),4(sp)    ; in_s = &in_q18[0][0]
+        move.l  96(sp),8(sp)    ; ov_s = &ov_ch[0][0]
+        move.l  100(sp),12(sp)  ; ts_col = &time_samples_q16[0][0]
+        move.l  104(sp),16(sp)  ; ov_mask
+        move.l  108(sp),20(sp)  ; s_limit
 
         dc.w    $4E7A,$081C     ; clear ACC0
         dc.w    $4E7A,$081D     ; clear ACC1
@@ -250,7 +251,9 @@ _mp3_imdct36_all_asm:
         cmpi.l  #32,d0
         bge.w   .ia_done
 
-        moveq   #0,d1           ; nz = 0
+        moveq   #0,d1           ; nz0 = in[0..5]
+        moveq   #0,d2           ; nz1 = in[6..11]
+        moveq   #0,d3           ; nz2 = in[12..17]
         cmp.l   20(sp),d0       ; s < s_limit?
         bge.s   .ia_nz_zero
         movea.l 4(sp),a0
@@ -260,20 +263,35 @@ _mp3_imdct36_all_asm:
         or.l    (a0)+,d1
         or.l    (a0)+,d1
         or.l    (a0)+,d1
-        or.l    (a0)+,d1
-        or.l    (a0)+,d1
-        or.l    (a0)+,d1
-        or.l    (a0)+,d1
-        or.l    (a0)+,d1
-        or.l    (a0)+,d1
-        or.l    (a0)+,d1
-        or.l    (a0)+,d1
-        or.l    (a0)+,d1
-        or.l    (a0)+,d1
-        or.l    (a0)+,d1
-        or.l    (a0)+,d1
+        or.l    (a0)+,d2
+        or.l    (a0)+,d2
+        or.l    (a0)+,d2
+        or.l    (a0)+,d2
+        or.l    (a0)+,d2
+        or.l    (a0)+,d2
+        or.l    (a0)+,d3
+        or.l    (a0)+,d3
+        or.l    (a0)+,d3
+        or.l    (a0)+,d3
+        or.l    (a0)+,d3
+        or.l    (a0)+,d3
+        tst.l   d3
+        bne.s   .ia_set18
+        tst.l   d2
+        bne.s   .ia_set12
         tst.l   d1
-        bne.s   .ia_active
+        beq.s   .ia_nz_zero
+        clr.l   24(sp)          ; k_cnt = 0 (6 Taps)
+        move.l  #48,28(sp)      ; c_skip = 48 Bytes
+        bra.s   .ia_active
+.ia_set12:
+        move.l  #1,24(sp)       ; k_cnt = 1 (12 Taps)
+        move.l  #24,28(sp)      ; c_skip = 24 Bytes
+        bra.s   .ia_active
+.ia_set18:
+        move.l  #2,24(sp)       ; k_cnt = 2 (18 Taps)
+        clr.l   28(sp)          ; c_skip = 0 Bytes
+        bra.s   .ia_active
 
 .ia_nz_zero:
         moveq   #1,d2
@@ -324,9 +342,9 @@ _mp3_imdct36_all_asm:
         or.l    d2,16(sp)       ; mask |= (1 << s)
 
         movea.l 4(sp),a1        ; in_s
-        movea.l 76(sp),a0       ; c0_q30
-        movea.l 80(sp),a2       ; c1_q30
-        movea.l 84(sp),a5       ; &win_q31[0]
+        movea.l 84(sp),a0       ; c0_q30
+        movea.l 88(sp),a2       ; c1_q30
+        movea.l 92(sp),a5       ; &win_q31[0]
         lea     72(a5),a6       ; &win_q31[18]
         movea.l 8(sp),a3        ; &ov_s[0]
         lea     72(a3),a4       ; &ov_s[18]
@@ -339,7 +357,7 @@ _mp3_imdct36_all_asm:
         moveq   #8,d4
 .ia_i_loop:
         move.l  a1,d2
-        moveq   #2,d0
+        move.l  24(sp),d0       ; k_cnt = 0 (6 Taps), 1 (12 Taps), 2 (18 Taps)
 .ia_k_loop:
         move.l  (a1)+,d3
         dc.w    $4C18,$3020
@@ -359,7 +377,13 @@ _mp3_imdct36_all_asm:
         move.l  (a1)+,d3
         dc.w    $4C18,$3020
         dc.w    $4C1A,$3031
-        dbf     d0,.ia_k_loop
+        dbra.l  d0,.ia_k_loop
+
+        move.l  28(sp),d0       ; c_skip (48, 24, oder 0)
+        beq.s   .ia_no_cskip
+        adda.l  d0,a0
+        adda.l  d0,a2
+.ia_no_cskip:
 
         dc.w    $4E7A,$081C
         dc.w    $4E7A,$181D
@@ -408,7 +432,7 @@ _mp3_imdct36_all_asm:
 
 .ia_done:
         move.l  16(sp),d0       ; return updated ov_mask
-        adda.w  #24,sp
+        adda.w  #32,sp
         movem.l (sp)+,d2-d7/a2-a6
         rts
 
