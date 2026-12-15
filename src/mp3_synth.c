@@ -162,6 +162,14 @@ static int32_t dct32_even_o_lo_q27[4][8];
 static int32_t dct32_even_o_hi_q27[4][8];
 static int32_t dct32_odd_lo_q27[8][16];
 static int32_t dct32_odd_hi_q27[8][16];
+static int16_t dct32_ammx_q15[384] __attribute__((aligned(8)));
+extern void mp3_filterbank_18_ammx(const int32_t time_samples_q16[18][32],
+                                   int16_t V[1024],
+                                   int *v_pos_ptr,
+                                   const int16_t *d_q14,
+                                   int16_t *pcm_out,
+                                   int channels,
+                                   const int16_t *dct32_ammx_q15);
 extern void mp3_polyphase_dct32_mac(const int32_t in_q16[32],
                                     int16_t V[64],
                                     const int32_t *cos_ee_lo,
@@ -313,6 +321,23 @@ static void init_synthesis_tables(void) {
             double ang_base = M_PI * ((double)j + 0.5) / 32.0;
             dct32_odd_lo_q27[p][j]  = -(int32_t)(cos((double)(2 * p + 1) * ang_base) * 134217728.0);
             dct32_odd_hi_q27[p][j]  =  (int32_t)(cos((double)(16 + 2 * p + 1) * ang_base) * 134217728.0);
+        }
+    }
+    /* Packed 4-wide Q15 tables for 100%-AMMX DCT32 */
+    for (int j = 0; j < 8; j++) {
+        double ang_base = M_PI * ((double)j + 0.5) / 32.0;
+        for (int p = 0; p < 4; p++) {
+            dct32_ammx_q15[j * 8 + p]          = (int16_t)(-cos((double)(4 * p) * ang_base) * 32767.0);
+            dct32_ammx_q15[j * 8 + 4 + p]      = (int16_t)( cos((double)(16 + 4 * p) * ang_base) * 32767.0);
+            dct32_ammx_q15[64 + j * 8 + p]     = (int16_t)(-cos((double)(4 * p + 2) * ang_base) * 32767.0);
+            dct32_ammx_q15[64 + j * 8 + 4 + p] = (int16_t)( cos((double)(16 + 4 * p + 2) * ang_base) * 32767.0);
+        }
+    }
+    for (int j = 0; j < 16; j++) {
+        double ang_base = M_PI * ((double)j + 0.5) / 32.0;
+        for (int p = 0; p < 8; p++) {
+            dct32_ammx_q15[128 + j * 16 + p]     = (int16_t)(-cos((double)(2 * p + 1) * ang_base) * 32767.0);
+            dct32_ammx_q15[128 + j * 16 + 8 + p] = (int16_t)( cos((double)(16 + 2 * p + 1) * ang_base) * 32767.0);
         }
     }
 #endif
@@ -600,17 +625,7 @@ void mp3_synthesize_granule_bt_q18_ctx(MP3SynthState *st, int ch, const int32_t 
     }
     st->ov_nonzero_mask[ch] = mask;
 
-    {
-        static const int32_t *const cos_ptrs[6] = {
-            &dct32_even_e_lo_q27[0][0],
-            &dct32_even_e_hi_q27[0][0],
-            &dct32_even_o_lo_q27[0][0],
-            &dct32_even_o_hi_q27[0][0],
-            &dct32_odd_lo_q27[0][0],
-            &dct32_odd_hi_q27[0][0]
-        };
-        mp3_filterbank_18_asm(time_samples_q16, st->V_delay[ch], &st->V_pos[ch], D_q14, pcm_ch_out, 1, cos_ptrs);
-    }
+    mp3_filterbank_18_ammx(time_samples_q16, st->V_delay[ch], &st->V_pos[ch], D_q14, pcm_ch_out, 1, dct32_ammx_q15);
 }
 
 void mp3_synth_filterbank_18_ctx(MP3SynthState *st, int ch, int32_t time_samples_q16[18][32],
@@ -618,15 +633,7 @@ void mp3_synth_filterbank_18_ctx(MP3SynthState *st, int ch, int32_t time_samples
     if (!tables_initialized) {
         init_synthesis_tables();
     }
-    const int32_t *const cos_ptrs[6] = {
-        &dct32_even_e_lo_q27[0][0],
-        &dct32_even_e_hi_q27[0][0],
-        &dct32_even_o_lo_q27[0][0],
-        &dct32_even_o_hi_q27[0][0],
-        &dct32_odd_lo_q27[0][0],
-        &dct32_odd_hi_q27[0][0]
-    };
-    mp3_filterbank_18_asm(time_samples_q16, st->V_delay[ch], &st->V_pos[ch], D_q14, pcm_ch_out, 1, cos_ptrs);
+    mp3_filterbank_18_ammx(time_samples_q16, st->V_delay[ch], &st->V_pos[ch], D_q14, pcm_ch_out, 1, dct32_ammx_q15);
 }
 #endif
 

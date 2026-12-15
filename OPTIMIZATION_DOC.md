@@ -6,12 +6,12 @@ Dieses Dokument beschreibt die Architektur, die eingesetzten **68080-EMAC- und A
 
 ## 1. Übersicht der Optimierungen nach Pipeline-Stufe
 
-### 1.1 Polyphase-Synthesefilterbank & DCT32 (`src/mp3_dct32_mac.s`)
+### 1.1 Polyphase-Synthesefilterbank & 100%-AMMX-DCT32 (`src/mp3_dct32_ammx.s`, `src/mp3_dct32_mac.s`)
 Die Polyphase-Synthesefilterbank ist der rechenintensivste Teil sowohl von **MP3 (Layer III)** als auch von **MP2 (Layer II)**.
-- **Fused 18-Step-Loop (`_mp3_filterbank_18_asm`):**
-  Statt 18 einzelne Funktionsaufrufe pro Granule (bzw. 2×18 pro MP2-Frame) auszuführen, laufen alle 18 Zeitschritte in einer einzigen Assembler-Schleife ohne Funktionsaufruf-Overhead.
-- **Even-Symmetric 384-MAC DCT32:**
-  Durch Ausnutzung der geraden/ungeraden Symmetrie der 64-Punkt-DCT32 (`ev/od`-Butterfly) sinkt der Rechenaufwand auf **384 MAC-Operationen** pro Zeitschritt mittels **68080-EMAC (`MACL`, `MSACL`, `MOVECLR`)** auf den Hardware-Akkumulatoren `ACC0` und `ACC1`.
+- **Fused 18-Step-Loop (`_mp3_filterbank_18_ammx`):**
+  Alle 18 Zeitschritte einer Granule (bzw. eines MP2-Halbrahmens) laufen in einer einzigen Assembler-Schleife ohne Funktionsaufruf-Overhead.
+- **4-wide 100%-AMMX-DCT32 (`96 pmulh + 96 paddw` statt `384 MACL`):**
+  Die 32 Subbänder werden per Butterfly in `ev_e[8]`, `ev_o[8]` und `od[16]` (in `Q12` als 4× replizierte 64-Bit-Quadwords) zerlegt und mit gepackten `Q15`-Koeffizienten (`dct32_ammx_q15`, 768 Bytes) 4-fach parallel über AMMX `pmulh` + `paddw` zu `Q11` berechnet — komplett ohne die 384 skalaren `MACL`-Befehle, `32× MOVECLR` und `32×` 32-Bit-Clamps.
 - **16-E-Register-Parallel-Windowing (AMMX):**
   Das 512-Tap-Polyphase-Fenster (`D_q14` × Ringpuffer `V_delay`) wird direkt über **16 AMMX-64-Bit-Register (`e0..e15`)** in 8 parallelen Chunks verarbeitet. Dadurch entfallen Zwischenkopien (`U[512]`) und der Durchsatz der gesamten Filterbank steigt massiv.
 - **Zero-Copy-Ringpuffer (`V_delay`):**
@@ -75,12 +75,12 @@ Die Polyphase-Synthesefilterbank ist der rechenintensivste Teil sowohl von **MP3
 | Decoder | Laufzeit (`mpegabench`) | Echtzeit-Faktor | FPS |
 | :--- | :--- | :--- | :--- |
 | `LIBS:mpega.library 2.4` (13.9.99, `68020/30`) | `7860 ms` (`393 ticks`) | `5.25x` | `201.02 FPS` |
-| **`mpega_Rudi.library` (`68080 MAC+AMMX`)** | **`3120 ms` (`156 ticks`)** | **`13.22x`** | **`506.41 FPS`** |
+| **`mpega_Rudi.library` (`68080 MAC+AMMX`)** | **`2560 ms` (`128 ticks`)** | **`16.12x`** | **`617.19 FPS`** |
 
 - **PCM-Qualität (200 Frames vs. Host-Float-C-Referenz `ref.wav`):**
-  - `Corr`: **`0.999492`**
-  - `RMSDiff`: **`101.67`** (von 32767)
-  - `MaxDiff`: **`386`**
+  - `Corr`: **`0.999487`**
+  - `RMSDiff`: **`101.75`** (von 32767)
+  - `MaxDiff`: **`391`**
 
 ### MP2 (`RAM:bench_test.mp2`, 1000 Frames / 26.122 s, 192 kbps, 44.1 kHz Stereo)
 | Decoder | Laufzeit (`mpegabench`) | Echtzeit-Faktor | FPS |
