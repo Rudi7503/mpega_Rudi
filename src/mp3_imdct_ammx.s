@@ -75,13 +75,19 @@ _mp3_imdct36_all_ammx:
             bne.s   .iaa_set12
             tst.l   d1
             beq.s   .iaa_nz_zero
-            clr.l   208(sp)             ; k_cnt = 0 (6 Taps)
+            moveq   #5,d2               ; taps - 1 = 5 (6 Taps)
+            moveq   #1,d1               ; q_cnt = 1 (2 Quadwords)
+            move.l  d1,208(sp)
             bra.s   .iaa_active
 .iaa_set12:
-            move.l  #1,208(sp)          ; k_cnt = 1 (12 Taps)
+            moveq   #11,d2              ; taps - 1 = 11 (12 Taps)
+            moveq   #2,d1               ; q_cnt = 2 (3 Quadwords)
+            move.l  d1,208(sp)
             bra.s   .iaa_active
 .iaa_set18:
-            move.l  #2,208(sp)          ; k_cnt = 2 (18 Taps)
+            moveq   #17,d2              ; taps - 1 = 17 (18 Taps)
+            moveq   #4,d1               ; q_cnt = 4 (5 Quadwords)
+            move.l  d1,208(sp)
             bra.s   .iaa_active
 
 .iaa_nz_zero:
@@ -127,21 +133,14 @@ _mp3_imdct36_all_ammx:
             bra.w   .iaa_next_s
 
 .iaa_active:
-            moveq   #1,d2
-            lsl.l   d0,d2
-            or.l    d2,200(sp)          ; mask |= (1 << s)
+            moveq   #1,d3
+            lsl.l   d0,d3
+            or.l    d3,200(sp)          ; mask |= (1 << s)
 
             ; Bestimme sicheren Auto-Shift (sh_in = 4, 6 oder 8) anhand max |in_s|
-            move.l  208(sp),d1          ; k_cnt (0, 1, 2)
-            addq.l  #1,d1
-            move.l  d1,d2
-            lsl.l   #2,d2
-            add.l   d1,d2
-            add.l   d1,d2               ; d2 = taps (6, 12, 18)
-            subq.l  #1,d2               ; loop counter
             movea.l 188(sp),a0          ; in_s
             moveq   #0,d4               ; max_abs = 0
-            move.l  d2,d1
+            move.l  d2,d1               ; d2 = taps - 1 (5, 11, 17)
 .iaa_max:
             move.l  (a0)+,d3
             bpl.s   .iaa_mpos
@@ -161,30 +160,65 @@ _mp3_imdct36_all_ammx:
 .iaa_sh_ok:
             move.l  d5,212(sp)          ; save sh_in
 
-            ; Repliziere in_s[0..taps-1] >> sh_in als 64-bit Quadwords in 0(sp)
+            ; Speichere in_s[0..taps-1] >> sh_in als int16_t in 0(sp) (+ 2 Null-Worte Tail)
             movea.l 188(sp),a0
             movea.l sp,a1
             move.l  d2,d1
 .iaa_rep:
             move.l  (a0)+,d3
             asr.l   d5,d3
-            move.w  d3,d4
-            swap    d3
-            move.w  d4,d3
-            move.l  d3,(a1)+
-            move.l  d3,(a1)+
+            move.w  d3,(a1)+
             dbra.l  d1,.iaa_rep
+            clr.l   (a1)                ; 2 Null-Worte fuer Tail-Padding (6->8, 18->20)
 
-            ; 4-wide AMMX IMDCT36 (5x pmulh + 5x paddw pro Tap!)
+            ; 4-wide AMMX IMDCT36 mit vperm-Splatting (2, 3 oder 5 Durchlaeufe!)
             movea.l 268(sp),a0          ; imdct_ammx_q15
-            movea.l sp,a1               ; in_rep[0..]
+            movea.l sp,a1               ; in_s16[0..]
             peor    e8,e8,e8            ; c0[0..3]
             peor    e9,e9,e9            ; c0[4..7]
             peor    e10,e10,e10         ; c1[0..3]
             peor    e11,e11,e11         ; c1[4..7]
             peor    e12,e12,e12         ; {c0[8], c1[8], 0, 0}
+            move.l  208(sp),d2          ; q_cnt (1, 2, 4)
 .iaa_k:
-            load    (a1)+,e0
+            load    (a1)+,e6
+            vperm   #$01010101,e6,e6,e0
+            pmulh   (a0)+,e0,e1
+            paddw   e1,e8,e8
+            pmulh   (a0)+,e0,e2
+            paddw   e2,e9,e9
+            pmulh   (a0)+,e0,e3
+            paddw   e3,e10,e10
+            pmulh   (a0)+,e0,e4
+            paddw   e4,e11,e11
+            pmulh   (a0)+,e0,e5
+            paddw   e5,e12,e12
+
+            vperm   #$23232323,e6,e6,e0
+            pmulh   (a0)+,e0,e1
+            paddw   e1,e8,e8
+            pmulh   (a0)+,e0,e2
+            paddw   e2,e9,e9
+            pmulh   (a0)+,e0,e3
+            paddw   e3,e10,e10
+            pmulh   (a0)+,e0,e4
+            paddw   e4,e11,e11
+            pmulh   (a0)+,e0,e5
+            paddw   e5,e12,e12
+
+            vperm   #$45454545,e6,e6,e0
+            pmulh   (a0)+,e0,e1
+            paddw   e1,e8,e8
+            pmulh   (a0)+,e0,e2
+            paddw   e2,e9,e9
+            pmulh   (a0)+,e0,e3
+            paddw   e3,e10,e10
+            pmulh   (a0)+,e0,e4
+            paddw   e4,e11,e11
+            pmulh   (a0)+,e0,e5
+            paddw   e5,e12,e12
+
+            vperm   #$67676767,e6,e6,e0
             pmulh   (a0)+,e0,e1
             paddw   e1,e8,e8
             pmulh   (a0)+,e0,e2

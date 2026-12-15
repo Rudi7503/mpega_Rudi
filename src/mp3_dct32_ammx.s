@@ -55,11 +55,11 @@ _mp3_filterbank_18_ammx:
             movea.l 396(sp),a4          ; V_base
             adda.l  d0,a4               ; a4 = Vcur
 
-            ; --- 2. Butterfly 1: in[0..31] -> ev[0..15] in 256(sp) (32-bit), od[0..15] als 64-bit Q12 in 128(sp) ---
+            ; --- 2. Butterfly 1: in[0..31] -> ev[0..15] in 256(sp) (32-bit), od[0..15] als int16_t Q12 in 32(sp) ---
             movea.l 324(sp),a0          ; in_ptr
             lea     128(a0),a1
             lea     256(sp),a2          ; temp ev[0..15] (64 Bytes)
-            lea     128(sp),a3          ; od[0..15] (128 Bytes, 4x int16_t)
+            lea     32(sp),a3           ; od[0..15] (32 Bytes, 16x int16_t)
             moveq   #15,d0
 .fa_bfly1:
             move.l  (a0)+,d1
@@ -69,18 +69,14 @@ _mp3_filterbank_18_ammx:
             add.l   d2,d1               ; ev_q16
             move.l  d1,(a2)+
             asr.l   #4,d3               ; od_q12
-            move.w  d3,d2
-            swap    d3
-            move.w  d2,d3
-            move.l  d3,(a3)+
-            move.l  d3,(a3)+
+            move.w  d3,(a3)+
             dbra.l  d0,.fa_bfly1
 
-            ; --- Butterfly 2: ev[0..15] -> ev_e[0..7] in 0(sp), ev_o[0..7] in 64(sp) (vorwaerts!) ---
+            ; --- Butterfly 2: ev[0..15] -> ev_e[0..7] in 0(sp), ev_o[0..7] in 16(sp) (je 16 Bytes) ---
             lea     256(sp),a0          ; &ev[0]
             lea     320(sp),a1          ; &ev[16]
             movea.l sp,a2               ; &ev_e[0]
-            lea     64(sp),a3           ; &ev_o[0]
+            lea     16(sp),a3           ; &ev_o[0]
             moveq   #7,d0
 .fa_bfly2:
             move.l  (a0)+,d1
@@ -89,132 +85,167 @@ _mp3_filterbank_18_ammx:
             sub.l   d2,d3               ; ev_o_q16
             add.l   d2,d1               ; ev_e_q16
             asr.l   #4,d1
-            move.w  d1,d2
-            swap    d1
-            move.w  d2,d1
-            move.l  d1,(a2)+
-            move.l  d1,(a2)+
+            move.w  d1,(a2)+
             asr.l   #4,d3
-            move.w  d3,d2
-            swap    d3
-            move.w  d2,d3
-            move.l  d3,(a3)+
-            move.l  d3,(a3)+
+            move.w  d3,(a3)+
             dbra.l  d0,.fa_bfly2
 
-            ; --- 3. 4-wide AMMX DCT32 (96 pmulh + 96 paddw) ---
+            ; --- 3. 4-wide AMMX DCT32 (mit vperm-Splatting: 8 statt 32 Schleifendurchlaeufe) ---
             movea.l 416(sp),a0          ; dct32_ammx_q15
             movea.l sp,a1               ; ev_e[0..7]
             peor    e8,e8,e8            ; ee_lo
             peor    e9,e9,e9            ; ee_hi
-            moveq   #7,d0
+            moveq   #1,d0
 .fa_ee:
             load    (a1)+,e0
-            pmulh   (a0)+,e0,e1
-            paddw   e1,e8,e8
-            pmulh   (a0)+,e0,e2
-            paddw   e2,e9,e9
+            vperm   #$01010101,e0,e0,e1
+            pmulh   (a0)+,e1,e2
+            paddw   e2,e8,e8
+            pmulh   (a0)+,e1,e3
+            paddw   e3,e9,e9
+            vperm   #$23232323,e0,e0,e1
+            pmulh   (a0)+,e1,e2
+            paddw   e2,e8,e8
+            pmulh   (a0)+,e1,e3
+            paddw   e3,e9,e9
+            vperm   #$45454545,e0,e0,e1
+            pmulh   (a0)+,e1,e2
+            paddw   e2,e8,e8
+            pmulh   (a0)+,e1,e3
+            paddw   e3,e9,e9
+            vperm   #$67676767,e0,e0,e1
+            pmulh   (a0)+,e1,e2
+            paddw   e2,e8,e8
+            pmulh   (a0)+,e1,e3
+            paddw   e3,e9,e9
             dbra.l  d0,.fa_ee
 
-            ; Pass 1b: ev_o[0..7] (a1 zeigt bereits auf 64(sp)!)
+            ; Pass 1b: ev_o[0..7] (a1 zeigt bereits auf 16(sp)!)
             peor    e10,e10,e10         ; eo_lo
             peor    e11,e11,e11         ; eo_hi
-            moveq   #7,d0
+            moveq   #1,d0
 .fa_eo:
             load    (a1)+,e0
-            pmulh   (a0)+,e0,e1
-            paddw   e1,e10,e10
-            pmulh   (a0)+,e0,e2
-            paddw   e2,e11,e11
+            vperm   #$01010101,e0,e0,e1
+            pmulh   (a0)+,e1,e2
+            paddw   e2,e10,e10
+            pmulh   (a0)+,e1,e3
+            paddw   e3,e11,e11
+            vperm   #$23232323,e0,e0,e1
+            pmulh   (a0)+,e1,e2
+            paddw   e2,e10,e10
+            pmulh   (a0)+,e1,e3
+            paddw   e3,e11,e11
+            vperm   #$45454545,e0,e0,e1
+            pmulh   (a0)+,e1,e2
+            paddw   e2,e10,e10
+            pmulh   (a0)+,e1,e3
+            paddw   e3,e11,e11
+            vperm   #$67676767,e0,e0,e1
+            pmulh   (a0)+,e1,e2
+            paddw   e2,e10,e10
+            pmulh   (a0)+,e1,e3
+            paddw   e3,e11,e11
             dbra.l  d0,.fa_eo
 
-            ; Pass 2: od[0..15] (a1 zeigt bereits auf 128(sp)!)
+            ; Pass 2: od[0..15] (a1 zeigt bereits auf 32(sp)!)
             peor    e12,e12,e12         ; odd_lo0
             peor    e13,e13,e13         ; odd_lo1
             peor    e14,e14,e14         ; odd_hi0
             peor    e15,e15,e15         ; odd_hi1
-            moveq   #15,d0
+            moveq   #3,d0
 .fa_odd:
             load    (a1)+,e0
-            pmulh   (a0)+,e0,e1
+            vperm   #$01010101,e0,e0,e5
+            pmulh   (a0)+,e5,e1
             paddw   e1,e12,e12
-            pmulh   (a0)+,e0,e2
+            pmulh   (a0)+,e5,e2
             paddw   e2,e13,e13
-            pmulh   (a0)+,e0,e3
+            pmulh   (a0)+,e5,e3
             paddw   e3,e14,e14
-            pmulh   (a0)+,e0,e4
+            pmulh   (a0)+,e5,e4
+            paddw   e4,e15,e15
+
+            vperm   #$23232323,e0,e0,e5
+            pmulh   (a0)+,e5,e1
+            paddw   e1,e12,e12
+            pmulh   (a0)+,e5,e2
+            paddw   e2,e13,e13
+            pmulh   (a0)+,e5,e3
+            paddw   e3,e14,e14
+            pmulh   (a0)+,e5,e4
+            paddw   e4,e15,e15
+
+            vperm   #$45454545,e0,e0,e5
+            pmulh   (a0)+,e5,e1
+            paddw   e1,e12,e12
+            pmulh   (a0)+,e5,e2
+            paddw   e2,e13,e13
+            pmulh   (a0)+,e5,e3
+            paddw   e3,e14,e14
+            pmulh   (a0)+,e5,e4
+            paddw   e4,e15,e15
+
+            vperm   #$67676767,e0,e0,e5
+            pmulh   (a0)+,e5,e1
+            paddw   e1,e12,e12
+            pmulh   (a0)+,e5,e2
+            paddw   e2,e13,e13
+            pmulh   (a0)+,e5,e3
+            paddw   e3,e14,e14
+            pmulh   (a0)+,e5,e4
             paddw   e4,e15,e15
             dbra.l  d0,.fa_odd
 
-            ; Speichere die 32 fertigen Vcur-Komponenten nach 256..319(sp)
-            lea     256(sp),a0
-            store   e8,(a0)+            ; 256..263: ee_lo (off 0,8,16,24)
-            store   e9,(a0)+            ; 264..271: ee_hi (off 0,8,16,24)
-            store   e10,(a0)+           ; 272..279: eo_lo (off 4,12,20,28)
-            store   e11,(a0)+           ; 280..287: eo_hi (off 4,12,20,28)
-            store   e12,(a0)+           ; 288..295: odd_lo0 (off 2,6,10,14)
-            store   e13,(a0)+           ; 296..303: odd_lo1 (off 18,22,26,30)
-            store   e14,(a0)+           ; 304..311: odd_hi0 (off 2,6,10,14)
-            store   e15,(a0)+           ; 312..319: odd_hi1 (off 18,22,26,30)
+            ; --- 3b. Pure-AMMX Vcur[0..63] Distribution via VPERM + PSUBW ---
+            ; Vcur[0..15]  (0..31(a4)):   [ee_hi, odd_hi_even, eo_hi, odd_hi_odd]
+            vperm   #$018923ab,e9,e11,e0
+            vperm   #$45cd67ef,e9,e11,e1
+            vperm   #$018923ab,e0,e14,e2    ; Q0 = Vcur[0..3]
+            vperm   #$45cd67ef,e0,e14,e3    ; Q1 = Vcur[4..7]
+            vperm   #$018923ab,e1,e15,e4    ; Q2 = Vcur[8..11]
+            vperm   #$45cd67ef,e1,e15,e5    ; Q3 = Vcur[12..15]
+            store   e2,(a4)
+            store   e3,8(a4)
+            store   e4,16(a4)
+            store   e5,24(a4)
 
-            ; Verteile 32 Werte in Vcur[0..63] (a4 = Vcur)
-            lea     96(a4),a5           ; &Vcur[48]
-            lea     64(a4),a6           ; &Vcur[32]
-            clr.w   32(a4)              ; Vcur[16] = 0
+            ; Vcur[16]=0, Vcur[17..32] = -Vcur[15..0]
+            clr.w   32(a4)
+            peor    e6,e6,e6
+            psubw   e2,e6,e0
+            psubw   e3,e6,e1
+            vperm   #$67452301,e0,e0,e0
+            vperm   #$67452301,e1,e1,e1
+            store   e0,58(a4)               ; Vcur[29..32]
+            store   e1,50(a4)               ; Vcur[25..28]
+            psubw   e4,e6,e0
+            psubw   e5,e6,e1
+            vperm   #$67452301,e0,e0,e0
+            vperm   #$67452301,e1,e1,e1
+            store   e0,42(a4)               ; Vcur[21..24]
+            store   e1,34(a4)               ; Vcur[17..20]
 
-            ; ee_lo & ee_hi (4 Paare, off = 0,8,16,24)
-            lea     256(sp),a0
-            lea     264(sp),a1
-            moveq   #0,d4
-            moveq   #3,d0
-.fa_dist_ee:
-            move.w  (a0)+,d1
-            move.l  d4,d2
-            neg.l   d2
-            move.w  d1,(a5,d4.l)
-            move.w  d1,(a5,d2.l)
-            move.w  (a1)+,d1
-            move.w  d1,(a4,d4.l)
-            neg.w   d1
-            move.w  d1,(a6,d2.l)
-            addq.l  #8,d4
-            dbra.l  d0,.fa_dist_ee
+            ; Vcur[48..63] (96..127(a4)) & Vcur[33..48] (66..97(a4))
+            vperm   #$018923ab,e8,e10,e0
+            vperm   #$45cd67ef,e8,e10,e1
+            vperm   #$018923ab,e0,e12,e2    ; P0 = Vcur[48..51]
+            vperm   #$45cd67ef,e0,e12,e3    ; P1 = Vcur[52..55]
+            vperm   #$018923ab,e1,e13,e4    ; P2 = Vcur[56..59]
+            vperm   #$45cd67ef,e1,e13,e5    ; P3 = Vcur[60..63]
+            store   e2,96(a4)
+            store   e3,104(a4)
+            store   e4,112(a4)
+            store   e5,120(a4)
 
-            ; eo_lo & eo_hi (4 Paare, off = 4,12,20,28)
-            lea     272(sp),a0
-            lea     280(sp),a1
-            moveq   #4,d4
-            moveq   #3,d0
-.fa_dist_eo:
-            move.w  (a0)+,d1
-            move.l  d4,d2
-            neg.l   d2
-            move.w  d1,(a5,d4.l)
-            move.w  d1,(a5,d2.l)
-            move.w  (a1)+,d1
-            move.w  d1,(a4,d4.l)
-            neg.w   d1
-            move.w  d1,(a6,d2.l)
-            addq.l  #8,d4
-            dbra.l  d0,.fa_dist_eo
-
-            ; odd_lo & odd_hi (8 Paare, off = 2,6,10..30)
-            lea     288(sp),a0
-            lea     304(sp),a1
-            moveq   #2,d4
-            moveq   #7,d0
-.fa_dist_odd:
-            move.w  (a0)+,d1
-            move.l  d4,d2
-            neg.l   d2
-            move.w  d1,(a5,d4.l)
-            move.w  d1,(a5,d2.l)
-            move.w  (a1)+,d1
-            move.w  d1,(a4,d4.l)
-            neg.w   d1
-            move.w  d1,(a6,d2.l)
-            addq.l  #4,d4
-            dbra.l  d0,.fa_dist_odd
+            vperm   #$67452301,e2,e2,e2
+            vperm   #$67452301,e3,e3,e3
+            vperm   #$67452301,e4,e4,e4
+            vperm   #$67452301,e5,e5,e5
+            store   e2,90(a4)               ; Vcur[45..48]
+            store   e3,82(a4)               ; Vcur[41..44]
+            store   e4,74(a4)               ; Vcur[37..40]
+            store   e5,66(a4)               ; Vcur[33..36]
 
             ; --- 4. AMMX 512-tap Direct Window (16 E-Register e0..e15, 8 Chunks parallel) ---
             movea.l 396(sp),a2          ; V_base
@@ -355,6 +386,104 @@ _mp3_filterbank_18_ammx:
             lea     64(a4),a4
             dbra.l  d1,.fa_pair
 
+            ; --- 5. Shift << 6, Clamp, Store ---
+            movea.l 328(sp),a0
+            move.l  336(sp),d0
+            add.l   d0,328(sp)
+            addi.l  #128,324(sp)
+            move.l  340(sp),d6
+            cmpi.l  #2,d6
+            bne.w   .fa_out_strided
+
+.fa_out_mono:
+            lea     .fa_clamp_consts(pc),a1
+            load    (a1)+,e1            ; [511, 511, 511, 511]
+            load    (a1),e2             ; [-512, -512, -512, -512]
+
+            pminsw  e1,e8,e8
+            pminsw  e1,e9,e9
+            pminsw  e1,e10,e10
+            pminsw  e1,e11,e11
+            pminsw  e1,e12,e12
+            pminsw  e1,e13,e13
+            pminsw  e1,e14,e14
+            pminsw  e1,e15,e15
+
+            pmaxsw  e2,e8,e8
+            pmaxsw  e2,e9,e9
+            pmaxsw  e2,e10,e10
+            pmaxsw  e2,e11,e11
+            pmaxsw  e2,e12,e12
+            pmaxsw  e2,e13,e13
+            pmaxsw  e2,e14,e14
+            pmaxsw  e2,e15,e15
+
+            ; << 6 via 6x paddw (Werte sind nach pminsw/pmaxsw sicher in [-512..511])
+            paddw   e8,e8,e8
+            paddw   e9,e9,e9
+            paddw   e10,e10,e10
+            paddw   e11,e11,e11
+            paddw   e12,e12,e12
+            paddw   e13,e13,e13
+            paddw   e14,e14,e14
+            paddw   e15,e15,e15
+
+            paddw   e8,e8,e8
+            paddw   e9,e9,e9
+            paddw   e10,e10,e10
+            paddw   e11,e11,e11
+            paddw   e12,e12,e12
+            paddw   e13,e13,e13
+            paddw   e14,e14,e14
+            paddw   e15,e15,e15
+
+            paddw   e8,e8,e8
+            paddw   e9,e9,e9
+            paddw   e10,e10,e10
+            paddw   e11,e11,e11
+            paddw   e12,e12,e12
+            paddw   e13,e13,e13
+            paddw   e14,e14,e14
+            paddw   e15,e15,e15
+
+            paddw   e8,e8,e8
+            paddw   e9,e9,e9
+            paddw   e10,e10,e10
+            paddw   e11,e11,e11
+            paddw   e12,e12,e12
+            paddw   e13,e13,e13
+            paddw   e14,e14,e14
+            paddw   e15,e15,e15
+
+            paddw   e8,e8,e8
+            paddw   e9,e9,e9
+            paddw   e10,e10,e10
+            paddw   e11,e11,e11
+            paddw   e12,e12,e12
+            paddw   e13,e13,e13
+            paddw   e14,e14,e14
+            paddw   e15,e15,e15
+
+            paddw   e8,e8,e8
+            paddw   e9,e9,e9
+            paddw   e10,e10,e10
+            paddw   e11,e11,e11
+            paddw   e12,e12,e12
+            paddw   e13,e13,e13
+            paddw   e14,e14,e14
+            paddw   e15,e15,e15
+
+            store   e8,(a0)+
+            store   e9,(a0)+
+            store   e10,(a0)+
+            store   e11,(a0)+
+            store   e12,(a0)+
+            store   e13,(a0)+
+            store   e14,(a0)+
+            store   e15,(a0)+
+            bra.w   .fa_next_t
+
+.fa_out_strided:
             lea     256(sp),a1
             store   e8,(a1)+
             store   e9,(a1)+
@@ -364,82 +493,10 @@ _mp3_filterbank_18_ammx:
             store   e13,(a1)+
             store   e14,(a1)+
             store   e15,(a1)+
-
-            ; --- 5. Shift << 6, Clamp, Scatter Store ---
-            movea.l 328(sp),a0
-            move.l  336(sp),d0
-            add.l   d0,328(sp)
-            addi.l  #128,324(sp)
             lea     256(sp),a1
-            move.l  340(sp),d6
             move.l  #32767,d7
             movea.l #-32768,a5
             moveq   #7,d1
-            cmpi.l  #2,d6
-            bne.s   .fa_out
-.fa_out_mono:
-            move.w  (a1)+,d0
-            move.w  d0,d2
-            addi.w  #512,d2
-            cmpi.w  #1023,d2
-            bhi.s   .fam_c0
-            asl.w   #6,d0
-.fam_s0:    move.w  d0,(a0)+
-
-            move.w  (a1)+,d0
-            move.w  d0,d2
-            addi.w  #512,d2
-            cmpi.w  #1023,d2
-            bhi.s   .fam_c1
-            asl.w   #6,d0
-.fam_s1:    move.w  d0,(a0)+
-
-            move.w  (a1)+,d0
-            move.w  d0,d2
-            addi.w  #512,d2
-            cmpi.w  #1023,d2
-            bhi.s   .fam_c2
-            asl.w   #6,d0
-.fam_s2:    move.w  d0,(a0)+
-
-            move.w  (a1)+,d0
-            move.w  d0,d2
-            addi.w  #512,d2
-            cmpi.w  #1023,d2
-            bhi.s   .fam_c3
-            asl.w   #6,d0
-.fam_s3:    move.w  d0,(a0)+
-            dbra.l  d1,.fa_out_mono
-            bra.w   .fa_next_t
-
-.fam_c0:    tst.w   d0
-            spl     d2
-            move.w  d7,d0
-            tst.b   d2
-            bne.s   .fam_s0
-            move.w  a5,d0
-            bra.s   .fam_s0
-.fam_c1:    tst.w   d0
-            spl     d2
-            move.w  d7,d0
-            tst.b   d2
-            bne.s   .fam_s1
-            move.w  a5,d0
-            bra.s   .fam_s1
-.fam_c2:    tst.w   d0
-            spl     d2
-            move.w  d7,d0
-            tst.b   d2
-            bne.s   .fam_s2
-            move.w  a5,d0
-            bra.s   .fam_s2
-.fam_c3:    tst.w   d0
-            spl     d2
-            move.w  d7,d0
-            tst.b   d2
-            bne.s   .fam_s3
-            move.w  a5,d0
-            bra.s   .fam_s3
 
 .fa_out:
             move.w  (a1)+,d0
@@ -498,4 +555,9 @@ _mp3_filterbank_18_ammx:
             adda.w  #344,sp
             movem.l (sp)+,d2-d7/a2-a6
             rts
+
+            cnop    0,8
+.fa_clamp_consts:
+            dc.w    511,511,511,511
+            dc.w    -512,-512,-512,-512
             end

@@ -10,16 +10,16 @@ Dieses Dokument beschreibt die Architektur, die eingesetzten **68080-EMAC- und A
 Die Polyphase-Synthesefilterbank ist der rechenintensivste Teil sowohl von **MP3 (Layer III)** als auch von **MP2 (Layer II)**.
 - **Fused 18-Step-Loop (`_mp3_filterbank_18_ammx`):**
   Alle 18 Zeitschritte einer Granule (bzw. eines MP2-Halbrahmens) laufen in einer einzigen Assembler-Schleife ohne Funktionsaufruf-Overhead.
-- **4-wide 100%-AMMX-DCT32 (`96 pmulh + 96 paddw` statt `384 MACL`):**
-  Die 32 Subbänder werden per Butterfly in `ev_e[8]`, `ev_o[8]` und `od[16]` (in `Q12` als 4× replizierte 64-Bit-Quadwords) zerlegt und mit gepackten `Q15`-Koeffizienten (`dct32_ammx_q15`, 768 Bytes) 4-fach parallel über AMMX `pmulh` + `paddw` zu `Q11` berechnet — komplett ohne die 384 skalaren `MACL`-Befehle, `32× MOVECLR` und `32×` 32-Bit-Clamps.
+- **4-wide 100%-AMMX-DCT32 mit `vperm`-Splatting & `pminsw`/`pmaxsw`-Output (`src/mp3_dct32_ammx.s`):**
+  Die 32 Subbänder werden per Butterfly in `ev_e[8]`, `ev_o[8]` und `od[16]` (als gepackte `int16_t` `Q12`) zerlegt und über `vperm`-Splatting in nur 8 statt 32 Schleifendurchläufen mittels `pmulh` + `paddw` zu `Q11` berechnet. Die anschließende `Vcur[0..63]`-Verteilung erfolgt branchfrei per AMMX `vperm` + `psubw` + `store`, und die 32-Sample-Ausgabe (`channels == 1`) nutzt direkt `pminsw`/`pmaxsw` + `6× paddw` + `store` ohne Stack-Umweg.
 - **16-E-Register-Parallel-Windowing (AMMX):**
   Das 512-Tap-Polyphase-Fenster (`D_q14` × Ringpuffer `V_delay`) wird direkt über **16 AMMX-64-Bit-Register (`e0..e15`)** in 8 parallelen Chunks verarbeitet. Dadurch entfallen Zwischenkopien (`U[512]`) und der Durchsatz der gesamten Filterbank steigt massiv.
 - **Zero-Copy-Ringpuffer (`V_delay`):**
   `V_pos` wird rückwärts um 64 Positionen (`(vp - 64) & 1023`) weitergeschaltet, statt Speicher zu verschieben.
 
 ### 1.2 IMDCT, Stereo & Antialiasing (`src/mp3_imdct_ammx.s`, `src/mp3_imdct_mac.s`)
-- **`_mp3_imdct36_all_ammx` (4-wide AMMX `IMDCT36`):**
-  Verarbeitet alle aktiven Subbänder einer Granule in einem einzigen ASM-Aufruf mit 6/12/18-Tap-Zero-Tail-Skip und dynamischer Block-Skalierung (`sh_in = 4/6/8` anhand von `max_abs`). Die Kosinus-Matrix-Multiplikation läuft 4-fach parallel über AMMX `pmulh` + `paddw` in den Registern `e8..e12` (mit gepackten `Q15`-Koeffizienten `imdct_ammx_q15`, 720 Bytes), gefolgt von 32-Bit-`MACL`-Windowing (`win_q31`) und Overlap-Add mit `ov_nonzero_mask`.
+- **`_mp3_imdct36_all_ammx` (4-wide AMMX `IMDCT36` mit `vperm`-Splatting):**
+  Verarbeitet alle aktiven Subbänder einer Granule in einem einzigen ASM-Aufruf mit 6/12/18-Tap-Zero-Tail-Skip und dynamischer Block-Skalierung (`sh_in = 4/6/8` anhand von `max_abs`). Die Kosinus-Matrix-Multiplikation läuft 4-fach parallel über `vperm`-Splatting (2/3/5 Durchläufe statt 6/12/18) + AMMX `pmulh` + `paddw` in den Registern `e8..e12` (mit gepackten `Q15`-Koeffizienten `imdct_ammx_q15`, 800 Bytes), gefolgt von 32-Bit-`MACL`-Windowing (`win_q31`) und Overlap-Add mit `ov_nonzero_mask`.
 - **`_mp3_imdct12_mac`:**
   68080-MAC-beschleunigte 12-Punkt-IMDCT für Short Blocks (`block_type == 2`).
 - **`_mp3_ms_stereo_mac` & `_mp3_antialias_mac`:**
@@ -75,7 +75,7 @@ Die Polyphase-Synthesefilterbank ist der rechenintensivste Teil sowohl von **MP3
 | Decoder | Laufzeit (`mpegabench`) | Echtzeit-Faktor | FPS |
 | :--- | :--- | :--- | :--- |
 | `LIBS:mpega.library 2.4` (13.9.99, `68020/30`) | `7860 ms` (`393 ticks`) | `5.25x` | `201.02 FPS` |
-| **`mpega_Rudi.library` (`68080 MAC+AMMX`)** | **`2500 ms` (`125 ticks`)** | **`16.50x`** | **`632.00 FPS`** |
+| **`mpega_Rudi.library` (`68080 MAC+AMMX`)** | **`2140 ms` (`107 ticks`)** | **`19.28x`** | **`738.32 FPS`** |
 
 - **PCM-Qualität (200 Frames vs. Host-Float-C-Referenz `ref.wav`):**
   - `Corr`: **`0.999388`**

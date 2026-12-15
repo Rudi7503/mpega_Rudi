@@ -163,7 +163,7 @@ static int32_t dct32_even_o_hi_q27[4][8];
 static int32_t dct32_odd_lo_q27[8][16];
 static int32_t dct32_odd_hi_q27[8][16];
 static int16_t dct32_ammx_q15[384] __attribute__((aligned(8)));
-static int16_t imdct_ammx_q15[360] __attribute__((aligned(8)));
+static int16_t imdct_ammx_q15[400] __attribute__((aligned(8)));
 extern uint32_t mp3_imdct36_all_ammx(const int32_t in_q18[32][18],
                                      const int16_t *imdct_ammx_q15,
                                      const int32_t win_q31[36],
