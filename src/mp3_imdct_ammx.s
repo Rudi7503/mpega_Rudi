@@ -114,21 +114,26 @@ _mp3_imdct36_all_ammx:
             bne.s   .iaa_fl_odd
             moveq   #17,d2
 .iaa_fl_ev:
-            move.l  (a0),(a1)
+            move.l  (a0),d3
+            asr.l   #4,d3
+            move.w  d3,(a1)
             clr.l   (a0)+
-            lea     128(a1),a1
+            lea     64(a1),a1
             dbra.l  d2,.iaa_fl_ev
             bra.w   .iaa_next_s
 .iaa_fl_odd:
             moveq   #8,d2
 .iaa_fl_od:
-            move.l  (a0),(a1)
+            move.l  (a0),d3
+            asr.l   #4,d3
+            move.w  d3,(a1)
             clr.l   (a0)+
             move.l  (a0),d3
             neg.l   d3
-            move.l  d3,128(a1)
+            asr.l   #4,d3
+            move.w  d3,64(a1)
             clr.l   (a0)+
-            lea     256(a1),a1
+            lea     128(a1),a1
             dbra.l  d2,.iaa_fl_od
             bra.w   .iaa_next_s
 
@@ -137,25 +142,25 @@ _mp3_imdct36_all_ammx:
             lsl.l   d0,d3
             or.l    d3,200(sp)          ; mask |= (1 << s)
 
-            ; Bestimme sicheren Auto-Shift (sh_in = 4, 6 oder 8) anhand max |in_s|
+            ; Bestimme sicheren Auto-Shift (sh_in = 4, 6 oder 8) anhand max |in_s| (branchfrei!)
             movea.l 188(sp),a0          ; in_s
-            moveq   #0,d4               ; max_abs = 0
+            moveq   #0,d4               ; or_abs = 0
             move.l  d2,d1               ; d2 = taps - 1 (5, 11, 17)
 .iaa_max:
             move.l  (a0)+,d3
-            bpl.s   .iaa_mpos
-            neg.l   d3
-.iaa_mpos:  cmp.l   d4,d3
-            ble.s   .iaa_mnxt
-            move.l  d3,d4
-.iaa_mnxt:  dbra.l  d1,.iaa_max
+            move.l  d3,d6
+            add.l   d6,d6
+            subx.l  d6,d6
+            eor.l   d6,d3
+            or.l    d3,d4
+            dbra.l  d1,.iaa_max
 
             moveq   #4,d5               ; Q14 (|in| < 2.0)
-            cmpi.l  #524280,d4
-            blt.s   .iaa_sh_ok
+            cmpi.l  #$0007FFF0,d4
+            ble.s   .iaa_sh_ok
             moveq   #6,d5               ; Q12 (|in| < 8.0)
-            cmpi.l  #2097144,d4
-            blt.s   .iaa_sh_ok
+            cmpi.l  #$001FFFF0,d4
+            ble.s   .iaa_sh_ok
             moveq   #8,d5               ; Q10 (|in| < 32.0)
 .iaa_sh_ok:
             move.l  d5,212(sp)          ; save sh_in
@@ -245,7 +250,7 @@ _mp3_imdct36_all_ammx:
             lea     72(a3),a4           ; &ov_s[18]
             move.l  196(sp),d5          ; &ts[0][s]
             move.l  d5,d6
-            addi.l  #17*128,d6          ; &ts[17][s]
+            addi.l  #17*64,d6           ; &ts[17][s] (int16_t Q11, stride 64B)
             moveq   #1,d7
             and.l   184(sp),d7          ; odd_s = s & 1
             move.l  212(sp),d2          ; sh_in
@@ -253,8 +258,11 @@ _mp3_imdct36_all_ammx:
 
             lea     144(sp),a0          ; sum0[0..7]
             lea     168(sp),a2          ; sum1[0..7]
-            moveq   #7,d4               ; i = 0..7
-.iaa_win8:
+            tst.l   d7
+            bne.s   .iaa_win8_odd_init
+
+            moveq   #7,d4               ; i = 0..7 (even s: 0 branches!)
+.iaa_win8_ev:
             move.w  (a0)+,d0
             ext.l   d0
             asl.l   d2,d0               ; sum0[i] in Q16
@@ -270,25 +278,15 @@ _mp3_imdct36_all_ammx:
 
             add.l   (a3),d0
             add.l   -(a4),d3
-            tst.l   d7
-            beq.s   .iaa_nneg
-            btst    #0,d4
-            bne.s   .iaa_neghi          ; for d4=7..0: i=0->d4=7(odd), i=1->d4=6(even) -> btst #0,d4!
-            neg.l   d0
-            bra.s   .iaa_nneg
-.iaa_neghi:
-            neg.l   d3
-.iaa_nneg:
+            asr.l   #4,d0
+            asr.l   #4,d3
             movea.l d5,a1
-            move.l  d0,(a1)
-            addi.l  #128,d5
+            move.w  d0,(a1)
+            addi.l  #64,d5
             movea.l d6,a1
-            move.l  d3,(a1)
-            subi.l  #128,d6
+            move.w  d3,(a1)
+            subi.l  #64,d6
 
-            ; Compute overlap ov[i] & ov[17-i] (using sum1 in d1!)
-            ; Wait: d0 was overwritten! Reload sum0[i] for overlap? No, ov[i] = win[18+i]*sum1, ov[17-i] = win[35-i]*sum1!
-            ; Look at mp3_imdct_mac.s lines 415-416: BOTH use d1 (sum1)!
             dc.w    $4C2D,$1024,72      ; macl 72(a5),d1,acc0
             dc.w    $4C2E,$1035,72      ; macl 72(a6),d1,acc1
             dc.w    $4E7A,$081C
@@ -296,7 +294,76 @@ _mp3_imdct36_all_ammx:
             move.l  d0,(a3)+
             move.l  d1,(a4)
             addq.l  #4,a5
-            dbra.l  d4,.iaa_win8
+            dbra.l  d4,.iaa_win8_ev
+            bra.w   .iaa_win_i8
+
+.iaa_win8_odd_init:
+            moveq   #3,d4               ; 4 Paare (i = 0/1, 2/3, 4/5, 6/7) -> 0 Branches!
+.iaa_win8_od:
+            ; --- gerades i (neg.l d3) ---
+            move.w  (a0)+,d0
+            ext.l   d0
+            asl.l   d2,d0
+            move.w  (a2)+,d1
+            ext.l   d1
+            asl.l   d2,d1
+            move.l  -(a6),d3
+            dc.w    $4C15,$0024
+            dc.w    $4C03,$0C35
+            dc.w    $4E7A,$081C
+            dc.w    $4E7A,$381D
+            add.l   (a3),d0
+            add.l   -(a4),d3
+            neg.l   d3
+            asr.l   #4,d0
+            asr.l   #4,d3
+            movea.l d5,a1
+            move.w  d0,(a1)
+            addi.l  #64,d5
+            movea.l d6,a1
+            move.w  d3,(a1)
+            subi.l  #64,d6
+            dc.w    $4C2D,$1024,72
+            dc.w    $4C2E,$1035,72
+            dc.w    $4E7A,$081C
+            dc.w    $4E7A,$181D
+            move.l  d0,(a3)+
+            move.l  d1,(a4)
+            addq.l  #4,a5
+
+            ; --- ungerades i (neg.l d0) ---
+            move.w  (a0)+,d0
+            ext.l   d0
+            asl.l   d2,d0
+            move.w  (a2)+,d1
+            ext.l   d1
+            asl.l   d2,d1
+            move.l  -(a6),d3
+            dc.w    $4C15,$0024
+            dc.w    $4C03,$0C35
+            dc.w    $4E7A,$081C
+            dc.w    $4E7A,$381D
+            add.l   (a3),d0
+            add.l   -(a4),d3
+            neg.l   d0
+            asr.l   #4,d0
+            asr.l   #4,d3
+            movea.l d5,a1
+            move.w  d0,(a1)
+            addi.l  #64,d5
+            movea.l d6,a1
+            move.w  d3,(a1)
+            subi.l  #64,d6
+            dc.w    $4C2D,$1024,72
+            dc.w    $4C2E,$1035,72
+            dc.w    $4E7A,$081C
+            dc.w    $4E7A,$181D
+            move.l  d0,(a3)+
+            move.l  d1,(a4)
+            addq.l  #4,a5
+            dbra.l  d4,.iaa_win8_od
+
+.iaa_win_i8:
 
             ; 9. Iteration (i = 8: sum0[8] bei 160(sp), sum1[8] bei 162(sp))
             move.w  160(sp),d0
@@ -319,10 +386,12 @@ _mp3_imdct36_all_ammx:
             ; i = 8 (even): negate hi (d3)!
             neg.l   d3
 .iaa_nneg8:
+            asr.l   #4,d0
+            asr.l   #4,d3
             movea.l d5,a1
-            move.l  d0,(a1)
+            move.w  d0,(a1)
             movea.l d6,a1
-            move.l  d3,(a1)
+            move.w  d3,(a1)
 
             dc.w    $4C2D,$1024,72
             dc.w    $4C2E,$1035,72
@@ -335,7 +404,7 @@ _mp3_imdct36_all_ammx:
             addq.l  #1,184(sp)
             addi.l  #72,188(sp)
             addi.l  #72,192(sp)
-            addq.l  #4,196(sp)
+            addq.l  #2,196(sp)
             bra.w   .iaa_s_loop
 
 .iaa_done:

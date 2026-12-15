@@ -51,104 +51,141 @@ _mp3_filterbank_18_ammx:
             subi.l  #64,d0
             andi.l  #1023,d0
             move.l  d0,320(sp)
-            add.l   d0,d0
-            movea.l 396(sp),a4          ; V_base
-            adda.l  d0,a4               ; a4 = Vcur
 
-            ; --- 2. Butterfly 1: in[0..31] -> ev[0..15] in 256(sp) (32-bit), od[0..15] als int16_t Q12 in 32(sp) ---
-            movea.l 324(sp),a0          ; in_ptr
-            lea     128(a0),a1
-            lea     256(sp),a2          ; temp ev[0..15] (64 Bytes)
-            lea     32(sp),a3           ; od[0..15] (32 Bytes, 16x int16_t)
-            moveq   #15,d0
-.fa_bfly1:
-            move.l  (a0)+,d1
-            move.l  -(a1),d2
-            move.l  d1,d3               ; Fusing-Paar: move.l + sub.l
-            sub.l   d2,d3               ; od_q16
-            add.l   d2,d1               ; ev_q16
-            move.l  d1,(a2)+
-            asr.l   #4,d3               ; od_q12
-            move.w  d3,(a3)+
-            dbra.l  d0,.fa_bfly1
+            ; --- 2. 100%-AMMX Butterfly 1+2 (0 Branches, 0 asr.l, 0 Stack-Roundtrip!) ---
+            movea.l 324(sp),a0          ; &in[0..31] (64 Bytes, int16_t Q11)
+            load    (a0),e0
+            load    56(a0),e1
+            vperm   #$67452301,e1,e1,e1
+            paddw   e1,e0,e4            ; ev[0..3]
+            psubw   e1,e0,e8            ; od[0..3]
+            store   e8,32(sp)
 
-            ; --- Butterfly 2: ev[0..15] -> ev_e[0..7] in 0(sp), ev_o[0..7] in 16(sp) (je 16 Bytes) ---
-            lea     256(sp),a0          ; &ev[0]
-            lea     320(sp),a1          ; &ev[16]
-            movea.l sp,a2               ; &ev_e[0]
-            lea     16(sp),a3           ; &ev_o[0]
-            moveq   #7,d0
-.fa_bfly2:
-            move.l  (a0)+,d1
-            move.l  -(a1),d2
-            move.l  d1,d3               ; Fusing-Paar
-            sub.l   d2,d3               ; ev_o_q16
-            add.l   d2,d1               ; ev_e_q16
-            asr.l   #4,d1
-            move.w  d1,(a2)+
-            asr.l   #4,d3
-            move.w  d3,(a3)+
-            dbra.l  d0,.fa_bfly2
+            load    8(a0),e0
+            load    48(a0),e1
+            vperm   #$67452301,e1,e1,e1
+            paddw   e1,e0,e5            ; ev[4..7]
+            psubw   e1,e0,e8            ; od[4..7]
+            store   e8,40(sp)
 
-            ; --- 3. 4-wide AMMX DCT32 (mit vperm-Splatting: 8 statt 32 Schleifendurchlaeufe) ---
+            load    16(a0),e0
+            load    40(a0),e1
+            vperm   #$67452301,e1,e1,e1
+            paddw   e1,e0,e6            ; ev[8..11]
+            psubw   e1,e0,e8            ; od[8..11]
+            store   e8,48(sp)
+
+            load    24(a0),e0
+            load    32(a0),e1
+            vperm   #$67452301,e1,e1,e1
+            paddw   e1,e0,e7            ; ev[12..15]
+            psubw   e1,e0,e8            ; od[12..15]
+            store   e8,56(sp)
+
+            vperm   #$67452301,e7,e7,e7
+            paddw   e7,e4,e12           ; ev_e[0..3] in e12!
+            psubw   e7,e4,e14           ; ev_o[0..3] in e14!
+
+            vperm   #$67452301,e6,e6,e6
+            paddw   e6,e5,e13           ; ev_e[4..7] in e13!
+            psubw   e6,e5,e15           ; ev_o[4..7] in e15!
+
+            ; --- 3. 4-wide AMMX DCT32 (ev_e/ev_o direkt aus e12..e15: 0 Stack-Loads, 0 dbra!) ---
             movea.l 416(sp),a0          ; dct32_ammx_q15
-            movea.l sp,a1               ; ev_e[0..7]
             peor    e8,e8,e8            ; ee_lo
             peor    e9,e9,e9            ; ee_hi
-            moveq   #1,d0
-.fa_ee:
-            load    (a1)+,e0
-            vperm   #$01010101,e0,e0,e1
-            pmulh   (a0)+,e1,e2
-            paddw   e2,e8,e8
-            pmulh   (a0)+,e1,e3
-            paddw   e3,e9,e9
-            vperm   #$23232323,e0,e0,e1
-            pmulh   (a0)+,e1,e2
-            paddw   e2,e8,e8
-            pmulh   (a0)+,e1,e3
-            paddw   e3,e9,e9
-            vperm   #$45454545,e0,e0,e1
-            pmulh   (a0)+,e1,e2
-            paddw   e2,e8,e8
-            pmulh   (a0)+,e1,e3
-            paddw   e3,e9,e9
-            vperm   #$67676767,e0,e0,e1
-            pmulh   (a0)+,e1,e2
-            paddw   e2,e8,e8
-            pmulh   (a0)+,e1,e3
-            paddw   e3,e9,e9
-            dbra.l  d0,.fa_ee
 
-            ; Pass 1b: ev_o[0..7] (a1 zeigt bereits auf 16(sp)!)
+            ; Pass 1a: ev_e[0..3] (e12) & ev_e[4..7] (e13)
+            vperm   #$01010101,e12,e12,e1
+            pmulh   (a0)+,e1,e2
+            paddw   e2,e8,e8
+            pmulh   (a0)+,e1,e3
+            paddw   e3,e9,e9
+            vperm   #$23232323,e12,e12,e1
+            pmulh   (a0)+,e1,e2
+            paddw   e2,e8,e8
+            pmulh   (a0)+,e1,e3
+            paddw   e3,e9,e9
+            vperm   #$45454545,e12,e12,e1
+            pmulh   (a0)+,e1,e2
+            paddw   e2,e8,e8
+            pmulh   (a0)+,e1,e3
+            paddw   e3,e9,e9
+            vperm   #$67676767,e12,e12,e1
+            pmulh   (a0)+,e1,e2
+            paddw   e2,e8,e8
+            pmulh   (a0)+,e1,e3
+            paddw   e3,e9,e9
+
+            vperm   #$01010101,e13,e13,e1
+            pmulh   (a0)+,e1,e2
+            paddw   e2,e8,e8
+            pmulh   (a0)+,e1,e3
+            paddw   e3,e9,e9
+            vperm   #$23232323,e13,e13,e1
+            pmulh   (a0)+,e1,e2
+            paddw   e2,e8,e8
+            pmulh   (a0)+,e1,e3
+            paddw   e3,e9,e9
+            vperm   #$45454545,e13,e13,e1
+            pmulh   (a0)+,e1,e2
+            paddw   e2,e8,e8
+            pmulh   (a0)+,e1,e3
+            paddw   e3,e9,e9
+            vperm   #$67676767,e13,e13,e1
+            pmulh   (a0)+,e1,e2
+            paddw   e2,e8,e8
+            pmulh   (a0)+,e1,e3
+            paddw   e3,e9,e9
+
+            ; Pass 1b: ev_o[0..3] (e14) & ev_o[4..7] (e15)
             peor    e10,e10,e10         ; eo_lo
             peor    e11,e11,e11         ; eo_hi
-            moveq   #1,d0
-.fa_eo:
-            load    (a1)+,e0
-            vperm   #$01010101,e0,e0,e1
-            pmulh   (a0)+,e1,e2
-            paddw   e2,e10,e10
-            pmulh   (a0)+,e1,e3
-            paddw   e3,e11,e11
-            vperm   #$23232323,e0,e0,e1
-            pmulh   (a0)+,e1,e2
-            paddw   e2,e10,e10
-            pmulh   (a0)+,e1,e3
-            paddw   e3,e11,e11
-            vperm   #$45454545,e0,e0,e1
-            pmulh   (a0)+,e1,e2
-            paddw   e2,e10,e10
-            pmulh   (a0)+,e1,e3
-            paddw   e3,e11,e11
-            vperm   #$67676767,e0,e0,e1
-            pmulh   (a0)+,e1,e2
-            paddw   e2,e10,e10
-            pmulh   (a0)+,e1,e3
-            paddw   e3,e11,e11
-            dbra.l  d0,.fa_eo
 
-            ; Pass 2: od[0..15] (a1 zeigt bereits auf 32(sp)!)
+            vperm   #$01010101,e14,e14,e1
+            pmulh   (a0)+,e1,e2
+            paddw   e2,e10,e10
+            pmulh   (a0)+,e1,e3
+            paddw   e3,e11,e11
+            vperm   #$23232323,e14,e14,e1
+            pmulh   (a0)+,e1,e2
+            paddw   e2,e10,e10
+            pmulh   (a0)+,e1,e3
+            paddw   e3,e11,e11
+            vperm   #$45454545,e14,e14,e1
+            pmulh   (a0)+,e1,e2
+            paddw   e2,e10,e10
+            pmulh   (a0)+,e1,e3
+            paddw   e3,e11,e11
+            vperm   #$67676767,e14,e14,e1
+            pmulh   (a0)+,e1,e2
+            paddw   e2,e10,e10
+            pmulh   (a0)+,e1,e3
+            paddw   e3,e11,e11
+
+            vperm   #$01010101,e15,e15,e1
+            pmulh   (a0)+,e1,e2
+            paddw   e2,e10,e10
+            pmulh   (a0)+,e1,e3
+            paddw   e3,e11,e11
+            vperm   #$23232323,e15,e15,e1
+            pmulh   (a0)+,e1,e2
+            paddw   e2,e10,e10
+            pmulh   (a0)+,e1,e3
+            paddw   e3,e11,e11
+            vperm   #$45454545,e15,e15,e1
+            pmulh   (a0)+,e1,e2
+            paddw   e2,e10,e10
+            pmulh   (a0)+,e1,e3
+            paddw   e3,e11,e11
+            vperm   #$67676767,e15,e15,e1
+            pmulh   (a0)+,e1,e2
+            paddw   e2,e10,e10
+            pmulh   (a0)+,e1,e3
+            paddw   e3,e11,e11
+
+            ; Pass 2: od[0..15] (32(sp)!)
+            lea     32(sp),a1
             peor    e12,e12,e12         ; odd_lo0
             peor    e13,e13,e13         ; odd_lo1
             peor    e14,e14,e14         ; odd_hi0
@@ -198,6 +235,10 @@ _mp3_filterbank_18_ammx:
             dbra.l  d0,.fa_odd
 
             ; --- 3b. Pure-AMMX Vcur[0..63] Distribution via VPERM + PSUBW ---
+            move.l  320(sp),d0
+            add.l   d0,d0
+            movea.l 396(sp),a4          ; V_base
+            adda.l  d0,a4               ; a4 = Vcur
             ; Vcur[0..15]  (0..31(a4)):   [ee_hi, odd_hi_even, eo_hi, odd_hi_odd]
             vperm   #$018923ab,e9,e11,e0
             vperm   #$45cd67ef,e9,e11,e1
@@ -390,7 +431,7 @@ _mp3_filterbank_18_ammx:
             movea.l 328(sp),a0
             move.l  336(sp),d0
             add.l   d0,328(sp)
-            addi.l  #128,324(sp)
+            addi.l  #64,324(sp)
             move.l  340(sp),d6
             cmpi.l  #2,d6
             bne.w   .fa_out_strided

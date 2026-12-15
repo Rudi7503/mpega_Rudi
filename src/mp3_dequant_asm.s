@@ -21,8 +21,19 @@ _mp3_zero_ammx:
             move.l  8(sp),d0
             ble.s   .za_done
             peor    e0,e0,e0
-            subq.l  #1,d0
+            lsr.l   #1,d0
+            bcc.s   .za_even
+            store   e0,(a0)+
+            store   e0,(a0)+
+            store   e0,(a0)+
+            store   e0,(a0)+
+.za_even:   subq.l  #1,d0
+            blt.s   .za_done
 .za_loop:   store   e0,(a0)+
+            store   e0,(a0)+
+            store   e0,(a0)+
+            store   e0,(a0)+
+            store   e0,(a0)+
             store   e0,(a0)+
             store   e0,(a0)+
             store   e0,(a0)+
