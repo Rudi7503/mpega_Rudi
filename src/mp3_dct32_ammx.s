@@ -35,10 +35,9 @@ _mp3_filterbank_18_ammx:
             ; args at 44 + 344 + 4 = 392(sp)
             movea.l 400(sp),a0          ; v_pos_ptr
             move.l  (a0),320(sp)        ; vp
-            move.l  392(sp),324(sp)     ; in_ptr
-            move.l  408(sp),328(sp)     ; pcm_dst
-            moveq   #17,d0
-            move.l  d0,332(sp)          ; t_rem = 17..0
+            movea.l 392(sp),a5          ; a5 = in_ptr (register-resident!)
+            movea.l 408(sp),a6          ; a6 = pcm_dst (register-resident!)
+            moveq   #17,d7              ; d7 = t_rem (register-resident!)
             move.l  412(sp),d0          ; channels
             add.l   d0,d0
             move.l  d0,340(sp)          ; stride_bytes = channels * 2
@@ -53,30 +52,29 @@ _mp3_filterbank_18_ammx:
             move.l  d0,320(sp)
 
             ; --- 2. 100%-AMMX Butterfly 1+2 (0 Branches, 0 asr.l, 0 Stack-Roundtrip!) ---
-            movea.l 324(sp),a0          ; &in[0..31] (64 Bytes, int16_t Q11)
-            load    (a0),e0
-            load    56(a0),e1
+            load    (a5),e0
+            load    56(a5),e1
             vperm   #$67452301,e1,e1,e1
             paddw   e1,e0,e4            ; ev[0..3]
             psubw   e1,e0,e8            ; od[0..3]
             store   e8,32(sp)
 
-            load    8(a0),e0
-            load    48(a0),e1
+            load    8(a5),e0
+            load    48(a5),e1
             vperm   #$67452301,e1,e1,e1
             paddw   e1,e0,e5            ; ev[4..7]
             psubw   e1,e0,e8            ; od[4..7]
             store   e8,40(sp)
 
-            load    16(a0),e0
-            load    40(a0),e1
+            load    16(a5),e0
+            load    40(a5),e1
             vperm   #$67452301,e1,e1,e1
             paddw   e1,e0,e6            ; ev[8..11]
             psubw   e1,e0,e8            ; od[8..11]
             store   e8,48(sp)
 
-            load    24(a0),e0
-            load    32(a0),e1
+            load    24(a5),e0
+            load    32(a5),e1
             vperm   #$67452301,e1,e1,e1
             paddw   e1,e0,e7            ; ev[12..15]
             psubw   e1,e0,e8            ; od[12..15]
@@ -428,10 +426,9 @@ _mp3_filterbank_18_ammx:
             dbra.l  d1,.fa_pair
 
             ; --- 5. Shift << 6, Clamp, Store ---
-            movea.l 328(sp),a0
-            move.l  336(sp),d0
-            add.l   d0,328(sp)
-            addi.l  #64,324(sp)
+            movea.l a6,a0               ; pcm_dst
+            adda.l  336(sp),a6          ; pcm_dst += pcm_stride
+            lea     64(a5),a5           ; in_ptr += 64
             move.l  340(sp),d6
             cmpi.l  #2,d6
             bne.w   .fa_out_strided
@@ -525,6 +522,9 @@ _mp3_filterbank_18_ammx:
             bra.w   .fa_next_t
 
 .fa_out_strided:
+            move.l  d7,332(sp)
+            move.l  a5,324(sp)
+            move.l  a6,328(sp)
             lea     256(sp),a1
             store   e8,(a1)+
             store   e9,(a1)+
@@ -585,10 +585,12 @@ _mp3_filterbank_18_ammx:
 .faol3:     move.w  d0,(a0)
             adda.l  d6,a0
             dbra.l  d1,.fa_out
+            move.l  332(sp),d7
+            movea.l 324(sp),a5
+            movea.l 328(sp),a6
 
 .fa_next_t:
-            subq.l  #1,332(sp)
-            bge.w   .fa18_loop
+            dbra.l  d7,.fa18_loop
 
             movea.l 400(sp),a0
             move.l  320(sp),(a0)        ; *v_pos_ptr = vp
