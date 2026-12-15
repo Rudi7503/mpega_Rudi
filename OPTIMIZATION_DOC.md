@@ -75,7 +75,7 @@ Die Polyphase-Synthesefilterbank ist der rechenintensivste Teil sowohl von **MP3
 | Decoder | Laufzeit (`mpegabench`) | Echtzeit-Faktor | FPS |
 | :--- | :--- | :--- | :--- |
 | `LIBS:mpega.library 2.4` (13.9.99, `68020/30`) | `7860 ms` (`393 ticks`) | `5.25x` | `201.02 FPS` |
-| **`mpega_Rudi.library` (`68080 MAC+AMMX`)** | **`2060 ms` (`103 ticks`, best of 3)** | **`20.03x`** | **`766.99 FPS`** |
+| **`mpega_Rudi.library` (`68080 MAC+AMMX`)** | **`2040 ms` (`102 ticks`, best of 3)** | **`20.23x`** | **`774.51 FPS`** |
 
 - **PCM-Qualität (200 Frames vs. Host-Float-C-Referenz `ref.wav`):**
   - `Corr`: **`0.999386`**

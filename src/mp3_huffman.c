@@ -116,47 +116,68 @@ int huffman_decode_granule(BitReader *br, GranuleInfo *gi, int32_t is[576])
     int sf_cnt = 8 - (int)(br->bit_offset & 7U);
     sf_buf &= (1U << sf_cnt) - 1U;
 
-#define SF_READ(n, dst) do { \
-    while (sf_cnt < (n)) { sf_buf = (sf_buf << 8) | ((sf_p < sf_end) ? *sf_p++ : 0U); sf_cnt += 8; } \
+#define SF_READ(n, mask, dst) do { \
+    if (sf_cnt < (n)) { sf_buf = (sf_buf << 8) | ((sf_p < sf_end) ? *sf_p++ : 0U); sf_cnt += 8; } \
     sf_cnt -= (n); \
-    (dst) = (int)((sf_buf >> sf_cnt) & ((1U << (n)) - 1U)); \
+    (dst) = (int)((sf_buf >> sf_cnt) & (mask)); \
 } while (0)
 
     if (gi->window_switching_flag && gi->block_type == 2) {
         int scfsi_idx = gi->scalefac_compress & 15;
         int s1 = slen1[scfsi_idx];
         int s2 = slen2[scfsi_idx];
+        uint32_t m1 = (1U << s1) - 1U;
+        uint32_t m2 = (1U << s2) - 1U;
 
         if (gi->mixed_block_flag) {
             int sfb;
-            for (sfb = 0; sfb < 8; sfb++) {
-                if (s1) SF_READ(s1, gi->scalefac_l[sfb]); else gi->scalefac_l[sfb] = 0;
-            }
-            for (sfb = 3; sfb < 6; sfb++) {
-                int w;
-                for (w = 0; w < 3; w++) {
-                    if (s1) SF_READ(s1, gi->scalefac_s[sfb][w]); else gi->scalefac_s[sfb][w] = 0;
+            if (s1) {
+                for (sfb = 0; sfb < 8; sfb++) SF_READ(s1, m1, gi->scalefac_l[sfb]);
+                for (sfb = 3; sfb < 6; sfb++) {
+                    SF_READ(s1, m1, gi->scalefac_s[sfb][0]);
+                    SF_READ(s1, m1, gi->scalefac_s[sfb][1]);
+                    SF_READ(s1, m1, gi->scalefac_s[sfb][2]);
+                }
+            } else {
+                for (sfb = 0; sfb < 8; sfb++) gi->scalefac_l[sfb] = 0;
+                for (sfb = 3; sfb < 6; sfb++) {
+                    gi->scalefac_s[sfb][0] = gi->scalefac_s[sfb][1] = gi->scalefac_s[sfb][2] = 0;
                 }
             }
-            for (sfb = 6; sfb < 12; sfb++) {
-                int w;
-                for (w = 0; w < 3; w++) {
-                    if (s2) SF_READ(s2, gi->scalefac_s[sfb][w]); else gi->scalefac_s[sfb][w] = 0;
+            if (s2) {
+                for (sfb = 6; sfb < 12; sfb++) {
+                    SF_READ(s2, m2, gi->scalefac_s[sfb][0]);
+                    SF_READ(s2, m2, gi->scalefac_s[sfb][1]);
+                    SF_READ(s2, m2, gi->scalefac_s[sfb][2]);
+                }
+            } else {
+                for (sfb = 6; sfb < 12; sfb++) {
+                    gi->scalefac_s[sfb][0] = gi->scalefac_s[sfb][1] = gi->scalefac_s[sfb][2] = 0;
                 }
             }
             gi->scalefac_s[12][0] = gi->scalefac_s[12][1] = gi->scalefac_s[12][2] = 0;
         } else {
             int sfb;
-            for (sfb = 0; sfb < 6; sfb++) {
-                int w;
-                for (w = 0; w < 3; w++) {
-                    if (s1) SF_READ(s1, gi->scalefac_s[sfb][w]); else gi->scalefac_s[sfb][w] = 0;
+            if (s1) {
+                for (sfb = 0; sfb < 6; sfb++) {
+                    SF_READ(s1, m1, gi->scalefac_s[sfb][0]);
+                    SF_READ(s1, m1, gi->scalefac_s[sfb][1]);
+                    SF_READ(s1, m1, gi->scalefac_s[sfb][2]);
+                }
+            } else {
+                for (sfb = 0; sfb < 6; sfb++) {
+                    gi->scalefac_s[sfb][0] = gi->scalefac_s[sfb][1] = gi->scalefac_s[sfb][2] = 0;
                 }
             }
-            for (sfb = 6; sfb < 12; sfb++) {
-                int w;
-                for (w = 0; w < 3; w++) {
-                    if (s2) SF_READ(s2, gi->scalefac_s[sfb][w]); else gi->scalefac_s[sfb][w] = 0;
+            if (s2) {
+                for (sfb = 6; sfb < 12; sfb++) {
+                    SF_READ(s2, m2, gi->scalefac_s[sfb][0]);
+                    SF_READ(s2, m2, gi->scalefac_s[sfb][1]);
+                    SF_READ(s2, m2, gi->scalefac_s[sfb][2]);
+                }
+            } else {
+                for (sfb = 6; sfb < 12; sfb++) {
+                    gi->scalefac_s[sfb][0] = gi->scalefac_s[sfb][1] = gi->scalefac_s[sfb][2] = 0;
                 }
             }
             gi->scalefac_s[12][0] = gi->scalefac_s[12][1] = gi->scalefac_s[12][2] = 0;
@@ -165,15 +186,24 @@ int huffman_decode_granule(BitReader *br, GranuleInfo *gi, int32_t is[576])
         int scfsi_idx = gi->scalefac_compress & 15;
         int slen1_val = slen1[scfsi_idx];
         int slen2_val = slen2[scfsi_idx];
-        static const int sfb_start[5] = {0, 6, 11, 16, 21};
+        static const uint8_t sfb_start[5] = {0, 6, 11, 16, 21};
+        int gr0 = (gi->granule_idx == 0);
         int b;
 
         for (b = 0; b < 4; b++) {
-            int slen = (b < 2) ? slen1_val : slen2_val;
-            int sfb;
-            for (sfb = sfb_start[b]; sfb < sfb_start[b + 1]; sfb++) {
-                if (gi->granule_idx == 0 || gi->scfsi_band[b] == 0) {
-                    if (slen) SF_READ(slen, gi->scalefac_l[sfb]); else gi->scalefac_l[sfb] = 0;
+            if (gr0 || gi->scfsi_band[b] == 0) {
+                int slen = (b < 2) ? slen1_val : slen2_val;
+                int sfb_end = sfb_start[b + 1];
+                int sfb = sfb_start[b];
+                if (slen) {
+                    uint32_t mask = (1U << slen) - 1U;
+                    for (; sfb < sfb_end; sfb++) {
+                        SF_READ(slen, mask, gi->scalefac_l[sfb]);
+                    }
+                } else {
+                    for (; sfb < sfb_end; sfb++) {
+                        gi->scalefac_l[sfb] = 0;
+                    }
                 }
             }
         }
