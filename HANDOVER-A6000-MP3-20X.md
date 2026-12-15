@@ -9,8 +9,8 @@
 ### MP3 (`RAM:bench_test.mp3`, 1580 Frames / 41.273 s, 128 kbps, 44.1 kHz Stereo)
 - **Original `LIBS:mpega.library 2.4` (13.9.99, `68020/30`):** `7860 ms` (`393 ticks`, `5.25x`, `201.02 FPS`)
 - **`mpega_Rudi.library` (`68080 MAC+AMMX`, aktuell):**
-  - `mpegabench RAM:bench_test.mp3 3`: **`102 / 102 / 102 ticks`** → **`2040 ms`** (`best of 3`, `0%` Spread)
-  - Echtzeit-Faktor: **`20.23x`** (`774.51 FPS`, **3.85× schneller** als `mpega.library 2.4`)
+  - `mpegabench RAM:bench_test.mp3 3`: **`97 / 98 / 97 ticks`** → **`1940 ms`** (`best of 3`, `1%` Spread)
+  - Echtzeit-Faktor: **`21.27x`** (`814.43 FPS`, **4.05× schneller** als `mpega.library 2.4`)
 - **PCM-Qualität (`test_mpega_wav RAM:bench_test.mp3 RAM:lib_out.wav 200` vs. Float-C-Referenz `ref.wav`):**
   - `Corr`: **`0.999386`**
   - `RMSDiff`: **`108.91`** (von 32767)
@@ -52,7 +52,7 @@
    - **4-wide AMMX-DCT32 mit `vperm`-Splatting (`#$01010101`, `#$23232323`, `#$45454545`, `#$67676767`):** Ersetzt `384 MACL + 32 MOVEC` durch `pmulh` + `paddw`.
    - **Pure-AMMX `Vcur[0..63]`-Verteilung:** `vperm` + `psubw` + `store` statt 16 skalarer Schleifen.
    - **8-Chunk-512-Tap-AMMX-Windowing (`e0..e15`):** Alle 16 64-Bit-Register parallel.
-   - **Branchfreie 32-Sample-Ausgabe (`channels == 1`):** `pminsw` (`511`) + `pmaxsw` (`-512`) + `6× paddw` + `store` direkt aus `e8..e15` ohne Stack-Umweg.
+   - **Branchfreie 32-Sample-Ausgabe (`channels == 1`):** `pminsw` (`511`) + `pmaxsw` (`-512`) + `8× MULLW (* 64)` (`dc.w $fecb,$001b..$771b`) + `store` direkt aus `e8..e15` ohne Stack-Umweg (`-100 ms` gegenüber `6× paddw`).
    - **Register-residente Schleifenzustände:** `d7 = t_rem` (`dbra.l d7`), `a5 = in_ptr`, `a6 = pcm_dst`.
 2. **4-wide AMMX `IMDCT36` (`src/mp3_imdct_ammx.s`):**
    - Alle 32 Subbänder einer Granule in einem ASM-Aufruf; `6/12/18`-Tap-Zero-Tail-Skip; `ov_nonzero_mask`.

@@ -436,7 +436,8 @@ _mp3_filterbank_18_ammx:
 .fa_out_mono:
             lea     .fa_clamp_consts(pc),a1
             load    (a1)+,e1            ; [511, 511, 511, 511]
-            load    (a1),e2             ; [-512, -512, -512, -512]
+            load    (a1)+,e2            ; [-512, -512, -512, -512]
+            load    (a1),e3             ; [64, 64, 64, 64]
 
             pminsw  e1,e8,e8
             pminsw  e1,e9,e9
@@ -456,60 +457,15 @@ _mp3_filterbank_18_ammx:
             pmaxsw  e2,e14,e14
             pmaxsw  e2,e15,e15
 
-            ; << 6 via 6x paddw (Werte sind nach pminsw/pmaxsw sicher in [-512..511])
-            paddw   e8,e8,e8
-            paddw   e9,e9,e9
-            paddw   e10,e10,e10
-            paddw   e11,e11,e11
-            paddw   e12,e12,e12
-            paddw   e13,e13,e13
-            paddw   e14,e14,e14
-            paddw   e15,e15,e15
-
-            paddw   e8,e8,e8
-            paddw   e9,e9,e9
-            paddw   e10,e10,e10
-            paddw   e11,e11,e11
-            paddw   e12,e12,e12
-            paddw   e13,e13,e13
-            paddw   e14,e14,e14
-            paddw   e15,e15,e15
-
-            paddw   e8,e8,e8
-            paddw   e9,e9,e9
-            paddw   e10,e10,e10
-            paddw   e11,e11,e11
-            paddw   e12,e12,e12
-            paddw   e13,e13,e13
-            paddw   e14,e14,e14
-            paddw   e15,e15,e15
-
-            paddw   e8,e8,e8
-            paddw   e9,e9,e9
-            paddw   e10,e10,e10
-            paddw   e11,e11,e11
-            paddw   e12,e12,e12
-            paddw   e13,e13,e13
-            paddw   e14,e14,e14
-            paddw   e15,e15,e15
-
-            paddw   e8,e8,e8
-            paddw   e9,e9,e9
-            paddw   e10,e10,e10
-            paddw   e11,e11,e11
-            paddw   e12,e12,e12
-            paddw   e13,e13,e13
-            paddw   e14,e14,e14
-            paddw   e15,e15,e15
-
-            paddw   e8,e8,e8
-            paddw   e9,e9,e9
-            paddw   e10,e10,e10
-            paddw   e11,e11,e11
-            paddw   e12,e12,e12
-            paddw   e13,e13,e13
-            paddw   e14,e14,e14
-            paddw   e15,e15,e15
+            ; << 6 via 8x AMMX MULLW (* 64) statt 48x paddw!
+            dc.w    $fecb,$001b         ; mullw e3,e8,e8
+            dc.w    $fecb,$111b         ; mullw e3,e9,e9
+            dc.w    $fecb,$221b         ; mullw e3,e10,e10
+            dc.w    $fecb,$331b         ; mullw e3,e11,e11
+            dc.w    $fecb,$441b         ; mullw e3,e12,e12
+            dc.w    $fecb,$551b         ; mullw e3,e13,e13
+            dc.w    $fecb,$661b         ; mullw e3,e14,e14
+            dc.w    $fecb,$771b         ; mullw e3,e15,e15
 
             store   e8,(a0)+
             store   e9,(a0)+
@@ -603,4 +559,5 @@ _mp3_filterbank_18_ammx:
 .fa_clamp_consts:
             dc.w    511,511,511,511
             dc.w    -512,-512,-512,-512
+            dc.w    64,64,64,64
             end
