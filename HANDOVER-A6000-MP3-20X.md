@@ -9,8 +9,8 @@
 ### MP3 (`RAM:bench_test.mp3`, 1580 Frames / 41.273 s, 128 kbps, 44.1 kHz Stereo)
 - **Original `LIBS:mpega.library 2.4` (13.9.99, `68020/30`):** `7860 ms` (`393 ticks`, `5.25x`, `201.02 FPS`)
 - **`mpega_Rudi.library` (`68080 MAC+AMMX`, aktuell):**
-  - `mpegabench RAM:bench_test.mp3 3`: **`97 / 98 / 97 ticks`** → **`1940 ms`** (`best of 3`, `1%` Spread)
-  - Echtzeit-Faktor: **`21.27x`** (`814.43 FPS`, **4.05× schneller** als `mpega.library 2.4`)
+  - `mpegabench RAM:bench_test.mp3 3`: **`95 / 94 / 95 ticks`** → **`1880 ms`** (`best of 3`, `1%` Spread)
+  - Echtzeit-Faktor: **`21.95x`** (`840.43 FPS`, **4.18× schneller** als `mpega.library 2.4`)
 - **PCM-Qualität (`test_mpega_wav RAM:bench_test.mp3 RAM:lib_out.wav 200` vs. Float-C-Referenz `ref.wav`):**
   - `Corr`: **`0.999386`**
   - `RMSDiff`: **`108.91`** (von 32767)
@@ -48,7 +48,7 @@
 
 1. **100%-AMMX Polyphase-Filterbank (`src/mp3_dct32_ammx.s`, `src/mp3_synth.c`):**
    - `time_samples` als gepacktes `int16_t` `Q12` (`1152` statt `2304` Bytes) → halbiert AMMX-Zeroing (`36` 32B-Blöcke) und spart `3,64 Mio.` `asr.l #4`-Shifts.
-   - **100%-AMMX-Butterfly 1+2:** `load`/`vperm`/`paddw`/`psubw` ohne `asr.l`, ohne `dbra.l`, ohne Stack-Roundtrip (`ev_e`/`ev_o` bleiben direkt in `e12..e15`).
+   - **100%-AMMX-Butterfly 1+2 mit Hardware-`BFLYw`:** `load`/`vperm`/`BFLYw` (`dc.w $fe09,$8c1d` etc.) ohne `asr.l`, ohne `dbra.l`, ohne Stack-Roundtrip (`ev_e`/`ev_o` bleiben direkt in `e12..e15`; `-60 ms` gegenüber `paddw`+`psubw`).
    - **4-wide AMMX-DCT32 mit `vperm`-Splatting (`#$01010101`, `#$23232323`, `#$45454545`, `#$67676767`):** Ersetzt `384 MACL + 32 MOVEC` durch `pmulh` + `paddw`.
    - **Pure-AMMX `Vcur[0..63]`-Verteilung:** `vperm` + `psubw` + `store` statt 16 skalarer Schleifen.
    - **8-Chunk-512-Tap-AMMX-Windowing (`e0..e15`):** Alle 16 64-Bit-Register parallel.

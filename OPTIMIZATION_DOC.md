@@ -11,7 +11,7 @@ Die Polyphase-Synthesefilterbank ist der rechenintensivste Teil sowohl von **MP3
 - **Fused 18-Step-Loop (`_mp3_filterbank_18_ammx`):**
   Alle 18 Zeitschritte einer Granule (bzw. eines MP2-Halbrahmens) laufen in einer einzigen Assembler-Schleife ohne Funktionsaufruf-Overhead.
 - **100%-AMMX-Butterfly + `vperm`-Splatting + `pminsw`/`pmaxsw`-Output (`src/mp3_dct32_ammx.s`, `src/mp3_synth.c`):**
-  `time_samples` wird direkt als gepacktes `int16_t` `Q12` (`1152` statt `2304` Bytes) übergeben. Dadurch läuft bereits der komplette Butterfly 1+2 zu 100 % in AMMX (`paddw`/`psubw`/`vperm` ohne `asr.l`, ohne `dbra.l` und ohne Stack-Roundtrip), `ev_e`/`ev_o` bleiben direkt in `e12..e15`, und die 32-Sample-Ausgabe (`channels == 1`) nutzt direkt `pminsw`/`pmaxsw` + `8× MULLW (* 64)` (`dc.w $fecb,$001b..$771b`) + `store` ohne Stack-Umweg.
+  `time_samples` wird direkt als gepacktes `int16_t` `Q12` (`1152` statt `2304` Bytes) übergeben. Dadurch läuft bereits der komplette Butterfly 1+2 zu 100 % in AMMX über **Hardware-`BFLYw`** (`dc.w $fe09,$8c1d` etc. ohne `asr.l`, ohne `dbra.l` und ohne Stack-Roundtrip), `ev_e`/`ev_o` bleiben direkt in `e12..e15`, und die 32-Sample-Ausgabe (`channels == 1`) nutzt direkt `pminsw`/`pmaxsw` + `8× MULLW (* 64)` (`dc.w $fecb,$001b..$771b`) + `store` ohne Stack-Umweg.
 - **16-E-Register-Parallel-Windowing (AMMX):**
   Das 512-Tap-Polyphase-Fenster (`D_q14` × Ringpuffer `V_delay`) wird direkt über **16 AMMX-64-Bit-Register (`e0..e15`)** in 8 parallelen Chunks verarbeitet. Dadurch entfallen Zwischenkopien (`U[512]`) und der Durchsatz der gesamten Filterbank steigt massiv.
 - **Zero-Copy-Ringpuffer (`V_delay`):**
@@ -75,7 +75,7 @@ Die Polyphase-Synthesefilterbank ist der rechenintensivste Teil sowohl von **MP3
 | Decoder | Laufzeit (`mpegabench`) | Echtzeit-Faktor | FPS |
 | :--- | :--- | :--- | :--- |
 | `LIBS:mpega.library 2.4` (13.9.99, `68020/30`) | `7860 ms` (`393 ticks`) | `5.25x` | `201.02 FPS` |
-| **`mpega_Rudi.library` (`68080 MAC+AMMX`)** | **`1940 ms` (`97 ticks`, best of 3)** | **`21.27x`** | **`814.43 FPS`** |
+| **`mpega_Rudi.library` (`68080 MAC+AMMX`)** | **`1880 ms` (`94 ticks`, best of 3)** | **`21.95x`** | **`840.43 FPS`** |
 
 - **PCM-Qualität (200 Frames vs. Host-Float-C-Referenz `ref.wav`):**
   - `Corr`: **`0.999386`**

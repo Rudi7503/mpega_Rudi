@@ -51,49 +51,43 @@ _mp3_filterbank_18_ammx:
             andi.l  #1023,d0
             move.l  d0,320(sp)
 
-            ; --- 2. 100%-AMMX Butterfly 1+2 (0 Branches, 0 asr.l, 0 Stack-Roundtrip!) ---
+            ; --- 2. 100%-AMMX Butterfly 1+2 mit Hardware-BFLYw (0 Branches, 0 asr.l!) ---
             load    (a5),e0
             load    56(a5),e1
             vperm   #$67452301,e1,e1,e1
-            paddw   e1,e0,e4            ; ev[0..3]
-            psubw   e1,e0,e8            ; od[0..3]
-            store   e8,32(sp)
+            dc.w    $fe09,$8c1d         ; bflyw e1,e0,e4:e5 (e4=ev[0..3], e5=od[0..3])
+            store   e5,32(sp)
 
             load    8(a5),e0
             load    48(a5),e1
             vperm   #$67452301,e1,e1,e1
-            paddw   e1,e0,e5            ; ev[4..7]
-            psubw   e1,e0,e8            ; od[4..7]
-            store   e8,40(sp)
+            dc.w    $fe09,$8e1d         ; bflyw e1,e0,e6:e7 (e6=ev[4..7], e7=od[4..7])
+            store   e7,40(sp)
 
             load    16(a5),e0
             load    40(a5),e1
             vperm   #$67452301,e1,e1,e1
-            paddw   e1,e0,e6            ; ev[8..11]
-            psubw   e1,e0,e8            ; od[8..11]
-            store   e8,48(sp)
+            dc.w    $fe09,$8a1d         ; bflyw e1,e0,e2:e3 (e2=ev[8..11], e3=od[8..11])
+            store   e3,48(sp)
 
             load    24(a5),e0
             load    32(a5),e1
             vperm   #$67452301,e1,e1,e1
-            paddw   e1,e0,e7            ; ev[12..15]
-            psubw   e1,e0,e8            ; od[12..15]
-            store   e8,56(sp)
+            dc.w    $fe49,$801d         ; bflyw e1,e0,e8:e9 (e8=ev[12..15], e9=od[12..15])
+            store   e9,56(sp)
 
-            vperm   #$67452301,e7,e7,e7
-            paddw   e7,e4,e12           ; ev_e[0..3] in e12!
-            psubw   e7,e4,e14           ; ev_o[0..3] in e14!
+            vperm   #$67452301,e8,e8,e8
+            dc.w    $ff40,$c41d         ; bflyw e8,e4,e12:e13 (e12=ev_e[0..3], e13=ev_o[0..3])
 
-            vperm   #$67452301,e6,e6,e6
-            paddw   e6,e5,e13           ; ev_e[4..7] in e13!
-            psubw   e6,e5,e15           ; ev_o[4..7] in e15!
+            vperm   #$67452301,e2,e2,e2
+            dc.w    $fe4a,$e61d         ; bflyw e2,e6,e14:e15 (e14=ev_e[4..7], e15=ev_o[4..7])
 
-            ; --- 3. 4-wide AMMX DCT32 (ev_e/ev_o direkt aus e12..e15: 0 Stack-Loads, 0 dbra!) ---
+            ; --- 3. 4-wide AMMX DCT32 (ev_e in e12/e14, ev_o in e13/e15: 0 Stack-Loads!) ---
             movea.l 416(sp),a0          ; dct32_ammx_q15
             peor    e8,e8,e8            ; ee_lo
             peor    e9,e9,e9            ; ee_hi
 
-            ; Pass 1a: ev_e[0..3] (e12) & ev_e[4..7] (e13)
+            ; Pass 1a: ev_e[0..3] (e12) & ev_e[4..7] (e14)
             vperm   #$01010101,e12,e12,e1
             pmulh   (a0)+,e1,e2
             paddw   e2,e8,e8
@@ -115,47 +109,47 @@ _mp3_filterbank_18_ammx:
             pmulh   (a0)+,e1,e3
             paddw   e3,e9,e9
 
-            vperm   #$01010101,e13,e13,e1
+            vperm   #$01010101,e14,e14,e1
             pmulh   (a0)+,e1,e2
             paddw   e2,e8,e8
             pmulh   (a0)+,e1,e3
             paddw   e3,e9,e9
-            vperm   #$23232323,e13,e13,e1
+            vperm   #$23232323,e14,e14,e1
             pmulh   (a0)+,e1,e2
             paddw   e2,e8,e8
             pmulh   (a0)+,e1,e3
             paddw   e3,e9,e9
-            vperm   #$45454545,e13,e13,e1
+            vperm   #$45454545,e14,e14,e1
             pmulh   (a0)+,e1,e2
             paddw   e2,e8,e8
             pmulh   (a0)+,e1,e3
             paddw   e3,e9,e9
-            vperm   #$67676767,e13,e13,e1
+            vperm   #$67676767,e14,e14,e1
             pmulh   (a0)+,e1,e2
             paddw   e2,e8,e8
             pmulh   (a0)+,e1,e3
             paddw   e3,e9,e9
 
-            ; Pass 1b: ev_o[0..3] (e14) & ev_o[4..7] (e15)
+            ; Pass 1b: ev_o[0..3] (e13) & ev_o[4..7] (e15)
             peor    e10,e10,e10         ; eo_lo
             peor    e11,e11,e11         ; eo_hi
 
-            vperm   #$01010101,e14,e14,e1
+            vperm   #$01010101,e13,e13,e1
             pmulh   (a0)+,e1,e2
             paddw   e2,e10,e10
             pmulh   (a0)+,e1,e3
             paddw   e3,e11,e11
-            vperm   #$23232323,e14,e14,e1
+            vperm   #$23232323,e13,e13,e1
             pmulh   (a0)+,e1,e2
             paddw   e2,e10,e10
             pmulh   (a0)+,e1,e3
             paddw   e3,e11,e11
-            vperm   #$45454545,e14,e14,e1
+            vperm   #$45454545,e13,e13,e1
             pmulh   (a0)+,e1,e2
             paddw   e2,e10,e10
             pmulh   (a0)+,e1,e3
             paddw   e3,e11,e11
-            vperm   #$67676767,e14,e14,e1
+            vperm   #$67676767,e13,e13,e1
             pmulh   (a0)+,e1,e2
             paddw   e2,e10,e10
             pmulh   (a0)+,e1,e3
