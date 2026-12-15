@@ -1,0 +1,7 @@
+*.o
+*.lib.o
+*.reviewed.c
+*.zip
+__pycache__/
+logs/
+mp3_testbench
