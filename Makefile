@@ -6,7 +6,7 @@ ASFLAGS = -Fhunk -m68080 -opt-speed
 LDFLAGS = -lm
 
 SRCS = src/mp3_reader.c src/mp3_huffman.c src/mp3_huffman_dequant.c src/mp3_huff_t1_10.c src/mp3_huff_t11_20.c src/mp3_huff_t21_33.c src/mp3_pow43.c src/mp3_pow43_q12.c src/mp3_synth.c src/audio_arne.c src/mp3_testbench.c
-ASMS = src/mp3_synth_ammx.s src/mp3_imdct_mac.s src/mp3_dct32_mac.s src/mp3_dct32_ammx.s src/mp3_huffman_asm.s src/mp3_dequant_asm.s
+ASMS = src/mp3_synth_ammx.s src/mp3_imdct_mac.s src/mp3_imdct_ammx.s src/mp3_dct32_mac.s src/mp3_dct32_ammx.s src/mp3_huffman_asm.s src/mp3_dequant_asm.s
 OBJS = $(SRCS:.c=.o) $(ASMS:.s=.o)
 TARGET = mp3_testbench
 

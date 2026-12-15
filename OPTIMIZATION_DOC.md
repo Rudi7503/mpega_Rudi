@@ -17,9 +17,9 @@ Die Polyphase-Synthesefilterbank ist der rechenintensivste Teil sowohl von **MP3
 - **Zero-Copy-Ringpuffer (`V_delay`):**
   `V_pos` wird rückwärts um 64 Positionen (`(vp - 64) & 1023`) weitergeschaltet, statt Speicher zu verschieben.
 
-### 1.2 IMDCT, Stereo & Antialiasing (`src/mp3_imdct_mac.s`)
-- **`_mp3_imdct36_all_asm`:**
-  Verarbeitet alle aktiven Subbänder einer Granule in einem einzigen ASM-Aufruf statt pro Subband aufzurufen; überspringt Null-Subbänder und nutzt eine 32-Bit-Bitmaske (`ov_nonzero_mask`) für die Overlap-Add-Nachführung.
+### 1.2 IMDCT, Stereo & Antialiasing (`src/mp3_imdct_ammx.s`, `src/mp3_imdct_mac.s`)
+- **`_mp3_imdct36_all_ammx` (4-wide AMMX `IMDCT36`):**
+  Verarbeitet alle aktiven Subbänder einer Granule in einem einzigen ASM-Aufruf mit 6/12/18-Tap-Zero-Tail-Skip und dynamischer Block-Skalierung (`sh_in = 4/6/8` anhand von `max_abs`). Die Kosinus-Matrix-Multiplikation läuft 4-fach parallel über AMMX `pmulh` + `paddw` in den Registern `e8..e12` (mit gepackten `Q15`-Koeffizienten `imdct_ammx_q15`, 720 Bytes), gefolgt von 32-Bit-`MACL`-Windowing (`win_q31`) und Overlap-Add mit `ov_nonzero_mask`.
 - **`_mp3_imdct12_mac`:**
   68080-MAC-beschleunigte 12-Punkt-IMDCT für Short Blocks (`block_type == 2`).
 - **`_mp3_ms_stereo_mac` & `_mp3_antialias_mac`:**
@@ -75,12 +75,12 @@ Die Polyphase-Synthesefilterbank ist der rechenintensivste Teil sowohl von **MP3
 | Decoder | Laufzeit (`mpegabench`) | Echtzeit-Faktor | FPS |
 | :--- | :--- | :--- | :--- |
 | `LIBS:mpega.library 2.4` (13.9.99, `68020/30`) | `7860 ms` (`393 ticks`) | `5.25x` | `201.02 FPS` |
-| **`mpega_Rudi.library` (`68080 MAC+AMMX`)** | **`2560 ms` (`128 ticks`)** | **`16.12x`** | **`617.19 FPS`** |
+| **`mpega_Rudi.library` (`68080 MAC+AMMX`)** | **`2500 ms` (`125 ticks`)** | **`16.50x`** | **`632.00 FPS`** |
 
 - **PCM-Qualität (200 Frames vs. Host-Float-C-Referenz `ref.wav`):**
-  - `Corr`: **`0.999487`**
-  - `RMSDiff`: **`101.75`** (von 32767)
-  - `MaxDiff`: **`391`**
+  - `Corr`: **`0.999388`**
+  - `RMSDiff`: **`108.72`** (von 32767)
+  - `MaxDiff`: **`493`**
 
 ### MP2 (`RAM:bench_test.mp2`, 1000 Frames / 26.122 s, 192 kbps, 44.1 kHz Stereo)
 | Decoder | Laufzeit (`mpegabench`) | Echtzeit-Faktor | FPS |

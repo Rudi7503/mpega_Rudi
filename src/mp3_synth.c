@@ -163,6 +163,14 @@ static int32_t dct32_even_o_hi_q27[4][8];
 static int32_t dct32_odd_lo_q27[8][16];
 static int32_t dct32_odd_hi_q27[8][16];
 static int16_t dct32_ammx_q15[384] __attribute__((aligned(8)));
+static int16_t imdct_ammx_q15[360] __attribute__((aligned(8)));
+extern uint32_t mp3_imdct36_all_ammx(const int32_t in_q18[32][18],
+                                     const int16_t *imdct_ammx_q15,
+                                     const int32_t win_q31[36],
+                                     int32_t ov_ch[32][18],
+                                     int32_t ts_q16[18][32],
+                                     uint32_t ov_mask,
+                                     int s_limit);
 extern void mp3_filterbank_18_ammx(const int32_t time_samples_q16[18][32],
                                    int16_t V[1024],
                                    int *v_pos_ptr,
@@ -339,6 +347,21 @@ static void init_synthesis_tables(void) {
             dct32_ammx_q15[128 + j * 16 + p]     = (int16_t)(-cos((double)(2 * p + 1) * ang_base) * 32767.0);
             dct32_ammx_q15[128 + j * 16 + 8 + p] = (int16_t)( cos((double)(16 + 2 * p + 1) * ang_base) * 32767.0);
         }
+    }
+    /* Packed 4-wide Q15 tables for 100%-AMMX IMDCT36 (18 taps * 20 int16_t) */
+    for (int k = 0; k < 18; k++) {
+        for (int i = 0; i < 8; i++) {
+            double c0 = cos((M_PI / 72.0) * (2.0 * i + 19.0) * (2.0 * k + 1.0));
+            double c1 = cos((M_PI / 72.0) * (2.0 * (18 + i) + 19.0) * (2.0 * k + 1.0));
+            imdct_ammx_q15[k * 20 + i]     = (int16_t)(c0 * 32767.0);
+            imdct_ammx_q15[k * 20 + 8 + i] = (int16_t)(c1 * 32767.0);
+        }
+        double c0_8 = cos((M_PI / 72.0) * (2.0 * 8 + 19.0) * (2.0 * k + 1.0));
+        double c1_8 = cos((M_PI / 72.0) * (2.0 * (18 + 8) + 19.0) * (2.0 * k + 1.0));
+        imdct_ammx_q15[k * 20 + 16] = (int16_t)(c0_8 * 32767.0);
+        imdct_ammx_q15[k * 20 + 17] = (int16_t)(c1_8 * 32767.0);
+        imdct_ammx_q15[k * 20 + 18] = 0;
+        imdct_ammx_q15[k * 20 + 19] = 0;
     }
 #endif
 
@@ -560,9 +583,9 @@ void mp3_synthesize_granule_bt_q18_ctx(MP3SynthState *st, int ch, const int32_t 
     if (s_limit > NUM_SUBBANDS) s_limit = NUM_SUBBANDS;
 
     if (bt_norm != 2) {
-        mask = mp3_imdct36_all_asm(in_q18, imdct_c0_q30, imdct_c1_q30,
-                                   sine_window_q31[bt_norm], st->overlap_q16[ch],
-                                   time_samples_q16, mask, s_limit);
+        mask = mp3_imdct36_all_ammx(in_q18, imdct_ammx_q15,
+                                    sine_window_q31[bt_norm], st->overlap_q16[ch],
+                                    time_samples_q16, mask, s_limit);
     } else {
         for (int s = 0; s < NUM_SUBBANDS; s++) {
             int32_t Y_q16[36];
