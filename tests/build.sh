@@ -16,5 +16,5 @@ for variant in base fast; do
     make -sB -C "build/$variant" -j4 mpega.library >"build/$variant/build.txt"
     cp "build/$variant/mpega.library" "build/aud$variant.library"
 done
-make -s build/audcompare build/audtail build/audhuff
+make -s build/audcompare build/audtail build/audhuff build/audbank build/audrelease
 sha256sum build/aud{base.library,fast.library,compare,tail}

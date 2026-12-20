@@ -40,6 +40,10 @@ mpega.library: src/mpega_lib.lib.o $(LIB_OBJS)
 build/snapshot.o: tests/snapshot.s
 	$(AS) $(ASFLAGS) -o $@ $<
 
+build/audbank: tests/filterbank.c src/mp3_dct32_ammx.o
+	mkdir -p build
+	$(CC) $(CFLAGS) -Wall $^ -o $@
+
 build/audcompare: tests/compare.c src/libraries/mpega.h build/snapshot.o
 	$(CC) $(CFLAGS) -Wall $< build/snapshot.o -o $@
 

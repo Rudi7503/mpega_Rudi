@@ -45,7 +45,7 @@ if shell("ApolloControl CORE").strip() != "12900":
     raise RuntimeError("Review core compatibility before running these tests")
 shell("ApolloControl CPU")
 vectors = [line.split() for line in (build / "vectors.txt").read_text().splitlines()]
-programs = ["audbase.library", "audfast.library", "audcompare", "audtail", "audhuff"]
+programs = ["audbase.library", "audfast.library", "audcompare", "audtail", "audhuff", "audbank"]
 occupied = {entry.name.lower() for entry in agent.list_dir("RAM:")}
 targets = set(programs + ["audout.pcm"] + [row[0] for row in vectors])
 if occupied & targets:
@@ -58,6 +58,8 @@ try:
         raise RuntimeError("Tail test failed")
     if "diff=0 PASS" not in shell("RAM:audhuff"):
         raise RuntimeError("Huffman test failed")
+    if "diff=0 PASS" not in shell("RAM:audbank"):
+        raise RuntimeError("Filterbank test failed")
     for name, frames, channels in vectors:
         upload(name)
         for mono in range(int(channels)):

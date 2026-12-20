@@ -2,21 +2,69 @@
 ; Apollo 68080 100%-AMMX 18-Step Polyphase Filterbank (4-wide AMMX DCT32 + 8-Chunk AMMX Windowing)
 ; vasmm68k_mot -Fhunk -m68080 -opt-speed
 ;
-; Ersetzt die 384 skalaren MACL-Befehle der DCT32 durch 4-fach parallele AMMX-Vektoren:
-;   1. Butterfly-Stufe: in_q16[0..31] -> ev_e[0..7], ev_o[0..7], od[0..15] in Q12 (>> 4)
-;      als 4x replizierte 64-Bit-Quadwords auf dem Stack.
-;   2. 4-wide AMMX-DCT32 (pmulh + paddw mit Q15-Koeffizienten -> Q11):
-;      - Pass 1a (ee):  8 Taps -> e8 (lo), e9 (hi)
-;      - Pass 1b (eo):  8 Taps -> e10 (lo), e11 (hi)
-;      - Pass 2  (odd): 16 Taps -> e12/e13 (lo), e14/e15 (hi)
-;      Summe: 96 pmulh + 96 paddw statt 384 MACL + 32 MOVEC + 32 Clamps!
-;   3. 8-Chunk AMMX 512-Tap Windowing (16 E-Register e0..e15) + 1-Branch .fb_out_mono.
+; Planar library path: signed high products, 16-bit wrapping sums.
+; a5/a6 = input/output, d7 = time counter, d3/d5 = ring offset/mask.
+; DCT: e0..3 odd inputs, e4..7 scratch, e8..15 independent sums.
+; Window: e0..7 scratch, e8..15 sums. First products seed each sum.
+; a0 = coefficient cursor in DCT, sample cursor in window. a4 = window cursor.
 
             section code,code
 
             xdef    _mp3_filterbank_18_ammx
 
-; void mp3_filterbank_18_ammx(const int32_t time_samples_q16[18][32],
+; Broadcast one input word. Accumulate the high products in separate lanes.
+dct_even    macro
+            vperm   #\1,\2,\2,e4
+            pmulh   (a0)+,e4,e5
+            paddw   e5,\3,\3
+            pmulh   (a0)+,e4,e5
+            paddw   e5,\4,\4
+            endm
+
+dct_odd    macro
+            vperm   #\1,\2,\2,e4
+            pmulh   (a0)+,e4,e5
+            paddw   e5,\3,\3
+            pmulh   (a0)+,e4,e5
+            paddw   e5,\4,\4
+            pmulh   (a0)+,e4,e5
+            paddw   e5,\5,\5
+            pmulh   (a0)+,e4,e5
+            paddw   e5,\6,\6
+            endm
+
+; Advance to the next 32-word window slice and apply its sign.
+win_tap     macro
+            addi.l  #\1,d3
+            and.l   d5,d3
+            lea     (a2,d3.l),a0
+            load    (a0)+,e0
+            load    (a0)+,e1
+            load    (a0)+,e2
+            load    (a0)+,e3
+            pmulh   (a4)+,e0,e4
+            pmulh   (a4)+,e1,e5
+            pmulh   (a4)+,e2,e6
+            pmulh   (a4)+,e3,e7
+            \2   e4,e8,e8
+            \2   e5,e9,e9
+            \2   e6,e10,e10
+            \2   e7,e11,e11
+            load    (a0)+,e0
+            load    (a0)+,e1
+            load    (a0)+,e2
+            load    (a0)+,e3
+            pmulh   (a4)+,e0,e4
+            pmulh   (a4)+,e1,e5
+            pmulh   (a4)+,e2,e6
+            pmulh   (a4)+,e3,e7
+            \2   e4,e12,e12
+            \2   e5,e13,e13
+            \2   e6,e14,e14
+            \2   e7,e15,e15
+            endm
+
+; void mp3_filterbank_18_ammx(const int16_t time_samples_q12[18][32],
 ;                             int16_t V[1024],
 ;                             int *v_pos_ptr,
 ;                             const int16_t *d_q14,
@@ -24,62 +72,53 @@
 ;                             int channels,
 ;                             const int16_t *dct32_ammx_q15);
 _mp3_filterbank_18_ammx:
+            movea.l 4(sp),a0
+            movea.l 20(sp),a1
             movem.l d2-d7/a2-a6,-(sp)
-            suba.w  #344,sp
-            ; 0..63(sp)   : ev_e[8] (je 4x int16_t Q12)
-            ; 64..127(sp) : ev_o[8] (je 4x int16_t Q12)
-            ; 128..255(sp): od[16]  (je 4x int16_t Q12)
-            ; 256..319(sp): scratch64 (32x int16_t fuer DCT32-Out & pcm32)
-            ; 320(sp)=vp, 324(sp)=in_ptr, 328(sp)=pcm_dst, 332(sp)=t_rem
-            ; 336(sp)=pcm_stride, 340(sp)=stride_bytes
-            ; args at 44 + 344 + 4 = 392(sp)
-            movea.l 400(sp),a0          ; v_pos_ptr
-            move.l  (a0),320(sp)        ; vp
-            movea.l 392(sp),a5          ; a5 = in_ptr (register-resident!)
-            movea.l 408(sp),a6          ; a6 = pcm_dst (register-resident!)
+            suba.w  #88,sp
+            ; 0..63(sp): scratch64 (32x int16_t fuer DCT32-Out & pcm32)
+            ; 64(sp)=vp, 68(sp)=in_ptr, 72(sp)=pcm_dst, 76(sp)=t_rem
+            ; 80(sp)=pcm_stride, 84(sp)=stride_bytes
+            ; args at 44 + 88 + 4 = 136(sp)
+            movea.l a0,a5
+            movea.l 144(sp),a0          ; v_pos_ptr
+            move.l  (a0),64(sp)        ; vp
+            movea.l a1,a6          ; a6 = pcm_dst (register-resident!)
             moveq   #17,d7              ; d7 = t_rem (register-resident!)
-            move.l  412(sp),d0          ; channels
+            move.l  156(sp),d0          ; channels
             add.l   d0,d0
-            move.l  d0,340(sp)          ; stride_bytes = channels * 2
+            move.l  d0,84(sp)          ; stride_bytes = channels * 2
             lsl.l   #5,d0
-            move.l  d0,336(sp)          ; pcm_stride = channels * 64
+            move.l  d0,80(sp)          ; pcm_stride = channels * 64
 
 .fa18_loop:
             ; --- 1. Ringbuffer vp = (vp - 64) & 1023 ---
-            move.l  320(sp),d0
+            move.l  64(sp),d0
             subi.l  #64,d0
             andi.l  #1023,d0
-            move.l  d0,320(sp)
+            move.l  d0,64(sp)
 
-            ; --- 2. 100%-AMMX Butterfly 1+2 (0 Branches, 0 asr.l, 0 Stack-Roundtrip!) ---
-            load    (a5),e0
-            load    56(a5),e1
-            vperm   #$67452301,e1,e1,e1
-            paddw   e1,e0,e4            ; ev[0..3]
-            psubw   e1,e0,e8            ; od[0..3]
-            store   e8,32(sp)
-
-            load    8(a5),e0
-            load    48(a5),e1
-            vperm   #$67452301,e1,e1,e1
-            paddw   e1,e0,e5            ; ev[4..7]
-            psubw   e1,e0,e8            ; od[4..7]
-            store   e8,40(sp)
-
-            load    16(a5),e0
-            load    40(a5),e1
-            vperm   #$67452301,e1,e1,e1
-            paddw   e1,e0,e6            ; ev[8..11]
-            psubw   e1,e0,e8            ; od[8..11]
-            store   e8,48(sp)
-
-            load    24(a5),e0
-            load    32(a5),e1
-            vperm   #$67452301,e1,e1,e1
-            paddw   e1,e0,e7            ; ev[12..15]
-            psubw   e1,e0,e8            ; od[12..15]
-            store   e8,56(sp)
-
+            ; Butterfly. Keep odd vectors live until the second pass.
+            load    0(a5),e8
+            load    56(a5),e9
+            vperm   #$67452301,e9,e9,e9
+            paddw   e9,e8,e4
+            psubw   e9,e8,e0
+            load    8(a5),e8
+            load    48(a5),e9
+            vperm   #$67452301,e9,e9,e9
+            paddw   e9,e8,e5
+            psubw   e9,e8,e1
+            load    16(a5),e8
+            load    40(a5),e9
+            vperm   #$67452301,e9,e9,e9
+            paddw   e9,e8,e6
+            psubw   e9,e8,e2
+            load    24(a5),e8
+            load    32(a5),e9
+            vperm   #$67452301,e9,e9,e9
+            paddw   e9,e8,e7
+            psubw   e9,e8,e3
             vperm   #$67452301,e7,e7,e7
             paddw   e7,e4,e12           ; ev_e[0..3] in e12!
             psubw   e7,e4,e14           ; ev_o[0..3] in e14!
@@ -88,154 +127,54 @@ _mp3_filterbank_18_ammx:
             paddw   e6,e5,e13           ; ev_e[4..7] in e13!
             psubw   e6,e5,e15           ; ev_o[4..7] in e15!
 
-            ; --- 3. 4-wide AMMX DCT32 (ev_e/ev_o direkt aus e12..e15: 0 Stack-Loads, 0 dbra!) ---
-            movea.l 416(sp),a0          ; dct32_ammx_q15
-            peor    e8,e8,e8            ; ee_lo
-            peor    e9,e9,e9            ; ee_hi
-
-            ; Pass 1a: ev_e[0..3] (e12) & ev_e[4..7] (e13)
-            vperm   #$01010101,e12,e12,e1
-            pmulh   (a0)+,e1,e2
-            paddw   e2,e8,e8
-            pmulh   (a0)+,e1,e3
-            paddw   e3,e9,e9
-            vperm   #$23232323,e12,e12,e1
-            pmulh   (a0)+,e1,e2
-            paddw   e2,e8,e8
-            pmulh   (a0)+,e1,e3
-            paddw   e3,e9,e9
-            vperm   #$45454545,e12,e12,e1
-            pmulh   (a0)+,e1,e2
-            paddw   e2,e8,e8
-            pmulh   (a0)+,e1,e3
-            paddw   e3,e9,e9
-            vperm   #$67676767,e12,e12,e1
-            pmulh   (a0)+,e1,e2
-            paddw   e2,e8,e8
-            pmulh   (a0)+,e1,e3
-            paddw   e3,e9,e9
-
-            vperm   #$01010101,e13,e13,e1
-            pmulh   (a0)+,e1,e2
-            paddw   e2,e8,e8
-            pmulh   (a0)+,e1,e3
-            paddw   e3,e9,e9
-            vperm   #$23232323,e13,e13,e1
-            pmulh   (a0)+,e1,e2
-            paddw   e2,e8,e8
-            pmulh   (a0)+,e1,e3
-            paddw   e3,e9,e9
-            vperm   #$45454545,e13,e13,e1
-            pmulh   (a0)+,e1,e2
-            paddw   e2,e8,e8
-            pmulh   (a0)+,e1,e3
-            paddw   e3,e9,e9
-            vperm   #$67676767,e13,e13,e1
-            pmulh   (a0)+,e1,e2
-            paddw   e2,e8,e8
-            pmulh   (a0)+,e1,e3
-            paddw   e3,e9,e9
-
-            ; Pass 1b: ev_o[0..3] (e14) & ev_o[4..7] (e15)
-            peor    e10,e10,e10         ; eo_lo
-            peor    e11,e11,e11         ; eo_hi
-
-            vperm   #$01010101,e14,e14,e1
-            pmulh   (a0)+,e1,e2
-            paddw   e2,e10,e10
-            pmulh   (a0)+,e1,e3
-            paddw   e3,e11,e11
-            vperm   #$23232323,e14,e14,e1
-            pmulh   (a0)+,e1,e2
-            paddw   e2,e10,e10
-            pmulh   (a0)+,e1,e3
-            paddw   e3,e11,e11
-            vperm   #$45454545,e14,e14,e1
-            pmulh   (a0)+,e1,e2
-            paddw   e2,e10,e10
-            pmulh   (a0)+,e1,e3
-            paddw   e3,e11,e11
-            vperm   #$67676767,e14,e14,e1
-            pmulh   (a0)+,e1,e2
-            paddw   e2,e10,e10
-            pmulh   (a0)+,e1,e3
-            paddw   e3,e11,e11
-
-            vperm   #$01010101,e15,e15,e1
-            pmulh   (a0)+,e1,e2
-            paddw   e2,e10,e10
-            pmulh   (a0)+,e1,e3
-            paddw   e3,e11,e11
-            vperm   #$23232323,e15,e15,e1
-            pmulh   (a0)+,e1,e2
-            paddw   e2,e10,e10
-            pmulh   (a0)+,e1,e3
-            paddw   e3,e11,e11
-            vperm   #$45454545,e15,e15,e1
-            pmulh   (a0)+,e1,e2
-            paddw   e2,e10,e10
-            pmulh   (a0)+,e1,e3
-            paddw   e3,e11,e11
-            vperm   #$67676767,e15,e15,e1
-            pmulh   (a0)+,e1,e2
-            paddw   e2,e10,e10
-            pmulh   (a0)+,e1,e3
-            paddw   e3,e11,e11
-
-            ; Pass 2: od[0..15] (32(sp)!)
-            lea     32(sp),a1
-            peor    e12,e12,e12         ; odd_lo0
-            peor    e13,e13,e13         ; odd_lo1
-            peor    e14,e14,e14         ; odd_hi0
-            peor    e15,e15,e15         ; odd_hi1
-            moveq   #3,d0
-.fa_odd:
-            load    (a1)+,e0
-            vperm   #$01010101,e0,e0,e5
-            pmulh   (a0)+,e5,e1
-            paddw   e1,e12,e12
-            pmulh   (a0)+,e5,e2
-            paddw   e2,e13,e13
-            pmulh   (a0)+,e5,e3
-            paddw   e3,e14,e14
-            pmulh   (a0)+,e5,e4
-            paddw   e4,e15,e15
-
-            vperm   #$23232323,e0,e0,e5
-            pmulh   (a0)+,e5,e1
-            paddw   e1,e12,e12
-            pmulh   (a0)+,e5,e2
-            paddw   e2,e13,e13
-            pmulh   (a0)+,e5,e3
-            paddw   e3,e14,e14
-            pmulh   (a0)+,e5,e4
-            paddw   e4,e15,e15
-
-            vperm   #$45454545,e0,e0,e5
-            pmulh   (a0)+,e5,e1
-            paddw   e1,e12,e12
-            pmulh   (a0)+,e5,e2
-            paddw   e2,e13,e13
-            pmulh   (a0)+,e5,e3
-            paddw   e3,e14,e14
-            pmulh   (a0)+,e5,e4
-            paddw   e4,e15,e15
-
-            vperm   #$67676767,e0,e0,e5
-            pmulh   (a0)+,e5,e1
-            paddw   e1,e12,e12
-            pmulh   (a0)+,e5,e2
-            paddw   e2,e13,e13
-            pmulh   (a0)+,e5,e3
-            paddw   e3,e14,e14
-            pmulh   (a0)+,e5,e4
-            paddw   e4,e15,e15
-            dbra.l  d0,.fa_odd
+            movea.l 160(sp),a0
+            ; even DCT rows
+            vperm   #$01010101,e12,e12,e4
+            pmulh   (a0)+,e4,e8
+            pmulh   (a0)+,e4,e9
+            dct_even $23232323,e12,e8,e9
+            dct_even $45454545,e12,e8,e9
+            dct_even $67676767,e12,e8,e9
+            dct_even $01010101,e13,e8,e9
+            dct_even $23232323,e13,e8,e9
+            dct_even $45454545,e13,e8,e9
+            dct_even $67676767,e13,e8,e9
+            vperm   #$01010101,e14,e14,e4
+            pmulh   (a0)+,e4,e10
+            pmulh   (a0)+,e4,e11
+            dct_even $23232323,e14,e10,e11
+            dct_even $45454545,e14,e10,e11
+            dct_even $67676767,e14,e10,e11
+            dct_even $01010101,e15,e10,e11
+            dct_even $23232323,e15,e10,e11
+            dct_even $45454545,e15,e10,e11
+            dct_even $67676767,e15,e10,e11
+            ; odd DCT rows
+            vperm   #$01010101,e0,e0,e4
+            pmulh   (a0)+,e4,e12
+            pmulh   (a0)+,e4,e13
+            pmulh   (a0)+,e4,e14
+            pmulh   (a0)+,e4,e15
+            dct_odd $23232323,e0,e12,e13,e14,e15
+            dct_odd $45454545,e0,e12,e13,e14,e15
+            dct_odd $67676767,e0,e12,e13,e14,e15
+            dct_odd $01010101,e1,e12,e13,e14,e15
+            dct_odd $23232323,e1,e12,e13,e14,e15
+            dct_odd $45454545,e1,e12,e13,e14,e15
+            dct_odd $67676767,e1,e12,e13,e14,e15
+            dct_odd $01010101,e2,e12,e13,e14,e15
+            dct_odd $23232323,e2,e12,e13,e14,e15
+            dct_odd $45454545,e2,e12,e13,e14,e15
+            dct_odd $67676767,e2,e12,e13,e14,e15
+            dct_odd $01010101,e3,e12,e13,e14,e15
+            dct_odd $23232323,e3,e12,e13,e14,e15
+            dct_odd $45454545,e3,e12,e13,e14,e15
+            dct_odd $67676767,e3,e12,e13,e14,e15
 
             ; --- 3b. Pure-AMMX Vcur[0..63] Distribution via VPERM + PSUBW ---
-            move.l  320(sp),d0
+            move.l  64(sp),d0
             add.l   d0,d0
-            movea.l 396(sp),a4          ; V_base
+            movea.l 140(sp),a4          ; V_base
             adda.l  d0,a4               ; a4 = Vcur
             ; Vcur[0..15]  (0..31(a4)):   [ee_hi, odd_hi_even, eo_hi, odd_hi_odd]
             vperm   #$018923ab,e9,e11,e0
@@ -287,149 +226,44 @@ _mp3_filterbank_18_ammx:
             store   e5,66(a4)               ; Vcur[33..36]
 
             ; --- 4. AMMX 512-tap Direct Window (16 E-Register e0..e15, 8 Chunks parallel) ---
-            movea.l 396(sp),a2          ; V_base
-            move.l  320(sp),d3          ; vp
+            movea.l 140(sp),a2          ; V_base
+            move.l  64(sp),d3          ; vp
             add.l   d3,d3               ; vp_bytes
-            movea.l 404(sp),a4          ; d_q14
+            movea.l 148(sp),a4          ; d_q14
             move.l  #$000007FF,d5
-            peor    e8,e8,e8
-            peor    e9,e9,e9
-            peor    e10,e10,e10
-            peor    e11,e11,e11
-            peor    e12,e12,e12
-            peor    e13,e13,e13
-            peor    e14,e14,e14
-            peor    e15,e15,e15
-
-            moveq   #3,d1
-.fa_pair:
-            ; Even tap 0 (add)
-            and.l   d5,d3
+            ; First tap uses the current ring block. No previous sum.
             lea     (a2,d3.l),a0
-            load    (a0),e0
-            load    8(a0),e1
-            load    16(a0),e2
-            load    24(a0),e3
-            pmulh   (a4),e0,e4
-            pmulh   8(a4),e1,e5
-            pmulh   16(a4),e2,e6
-            pmulh   24(a4),e3,e7
-            paddw   e4,e8,e8
-            paddw   e5,e9,e9
-            paddw   e6,e10,e10
-            paddw   e7,e11,e11
-            load    32(a0),e0
-            load    40(a0),e1
-            load    48(a0),e2
-            load    56(a0),e3
-            pmulh   32(a4),e0,e4
-            pmulh   40(a4),e1,e5
-            pmulh   48(a4),e2,e6
-            pmulh   56(a4),e3,e7
-            paddw   e4,e12,e12
-            paddw   e5,e13,e13
-            paddw   e6,e14,e14
-            paddw   e7,e15,e15
-
-            ; Even tap 1 (add)
-            addi.l  #192,d3
-            and.l   d5,d3
-            lea     (a2,d3.l),a0
-            lea     64(a4),a4
-            load    (a0),e0
-            load    8(a0),e1
-            load    16(a0),e2
-            load    24(a0),e3
-            pmulh   (a4),e0,e4
-            pmulh   8(a4),e1,e5
-            pmulh   16(a4),e2,e6
-            pmulh   24(a4),e3,e7
-            paddw   e4,e8,e8
-            paddw   e5,e9,e9
-            paddw   e6,e10,e10
-            paddw   e7,e11,e11
-            load    32(a0),e0
-            load    40(a0),e1
-            load    48(a0),e2
-            load    56(a0),e3
-            pmulh   32(a4),e0,e4
-            pmulh   40(a4),e1,e5
-            pmulh   48(a4),e2,e6
-            pmulh   56(a4),e3,e7
-            paddw   e4,e12,e12
-            paddw   e5,e13,e13
-            paddw   e6,e14,e14
-            paddw   e7,e15,e15
-
-            ; Odd tap 0 (sub)
-            addi.l  #64,d3
-            and.l   d5,d3
-            lea     (a2,d3.l),a0
-            lea     64(a4),a4
-            load    (a0),e0
-            load    8(a0),e1
-            load    16(a0),e2
-            load    24(a0),e3
-            pmulh   (a4),e0,e4
-            pmulh   8(a4),e1,e5
-            pmulh   16(a4),e2,e6
-            pmulh   24(a4),e3,e7
-            psubw   e4,e8,e8
-            psubw   e5,e9,e9
-            psubw   e6,e10,e10
-            psubw   e7,e11,e11
-            load    32(a0),e0
-            load    40(a0),e1
-            load    48(a0),e2
-            load    56(a0),e3
-            pmulh   32(a4),e0,e4
-            pmulh   40(a4),e1,e5
-            pmulh   48(a4),e2,e6
-            pmulh   56(a4),e3,e7
-            psubw   e4,e12,e12
-            psubw   e5,e13,e13
-            psubw   e6,e14,e14
-            psubw   e7,e15,e15
-
-            ; Odd tap 1 (sub)
-            addi.l  #192,d3
-            and.l   d5,d3
-            lea     (a2,d3.l),a0
-            lea     64(a4),a4
-            load    (a0),e0
-            load    8(a0),e1
-            load    16(a0),e2
-            load    24(a0),e3
-            pmulh   (a4),e0,e4
-            pmulh   8(a4),e1,e5
-            pmulh   16(a4),e2,e6
-            pmulh   24(a4),e3,e7
-            psubw   e4,e8,e8
-            psubw   e5,e9,e9
-            psubw   e6,e10,e10
-            psubw   e7,e11,e11
-            load    32(a0),e0
-            load    40(a0),e1
-            load    48(a0),e2
-            load    56(a0),e3
-            pmulh   32(a4),e0,e4
-            pmulh   40(a4),e1,e5
-            pmulh   48(a4),e2,e6
-            pmulh   56(a4),e3,e7
-            psubw   e4,e12,e12
-            psubw   e5,e13,e13
-            psubw   e6,e14,e14
-            psubw   e7,e15,e15
-
-            addi.l  #64,d3
-            lea     64(a4),a4
-            dbra.l  d1,.fa_pair
+            load    (a0)+,e0
+            load    (a0)+,e1
+            load    (a0)+,e2
+            load    (a0)+,e3
+            pmulh   (a4)+,e0,e8
+            pmulh   (a4)+,e1,e9
+            pmulh   (a4)+,e2,e10
+            pmulh   (a4)+,e3,e11
+            load    (a0)+,e0
+            load    (a0)+,e1
+            load    (a0)+,e2
+            load    (a0)+,e3
+            pmulh   (a4)+,e0,e12
+            pmulh   (a4)+,e1,e13
+            pmulh   (a4)+,e2,e14
+            pmulh   (a4)+,e3,e15
+            win_tap 192,paddw
+            win_tap 64,psubw
+            win_tap 192,psubw
+            rept    3
+            win_tap 64,paddw
+            win_tap 192,paddw
+            win_tap 64,psubw
+            win_tap 192,psubw
+            endr
 
             ; --- 5. Shift << 6, Clamp, Store ---
             movea.l a6,a0               ; pcm_dst
-            adda.l  336(sp),a6          ; pcm_dst += pcm_stride
+            adda.l  80(sp),a6          ; pcm_dst += pcm_stride
             lea     64(a5),a5           ; in_ptr += 64
-            move.l  340(sp),d6
+            move.l  84(sp),d6
             cmpi.l  #2,d6
             bne.w   .fa_out_strided
 
@@ -478,10 +312,10 @@ _mp3_filterbank_18_ammx:
             bra.w   .fa_next_t
 
 .fa_out_strided:
-            move.l  d7,332(sp)
-            move.l  a5,324(sp)
-            move.l  a6,328(sp)
-            lea     256(sp),a1
+            move.l  d7,76(sp)
+            move.l  a5,68(sp)
+            move.l  a6,72(sp)
+            lea     0(sp),a1
             store   e8,(a1)+
             store   e9,(a1)+
             store   e10,(a1)+
@@ -490,7 +324,7 @@ _mp3_filterbank_18_ammx:
             store   e13,(a1)+
             store   e14,(a1)+
             store   e15,(a1)+
-            lea     256(sp),a1
+            lea     0(sp),a1
             move.l  #32767,d7
             movea.l #-32768,a5
             moveq   #7,d1
@@ -541,17 +375,17 @@ _mp3_filterbank_18_ammx:
 .faol3:     move.w  d0,(a0)
             adda.l  d6,a0
             dbra.l  d1,.fa_out
-            move.l  332(sp),d7
-            movea.l 324(sp),a5
-            movea.l 328(sp),a6
+            move.l  76(sp),d7
+            movea.l 68(sp),a5
+            movea.l 72(sp),a6
 
 .fa_next_t:
             dbra.l  d7,.fa18_loop
 
-            movea.l 400(sp),a0
-            move.l  320(sp),(a0)        ; *v_pos_ptr = vp
+            movea.l 144(sp),a0
+            move.l  64(sp),(a0)        ; *v_pos_ptr = vp
 
-            adda.w  #344,sp
+            adda.w  #88,sp
             movem.l (sp)+,d2-d7/a2-a6
             rts
 

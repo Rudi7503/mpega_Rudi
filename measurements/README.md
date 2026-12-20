@@ -1,5 +1,7 @@
 # A6000 · MP2 und MP3 · 20.12.2026
 
+Die [zweite Messreihe](filterbank/README.md) vergleicht die neue gemeinsame Synthese mit dem hier dokumentierten Stand e3c9b16. Prüfsummen und Zeiten unten gehören zur ersten Reihe.
+
 Apollo UniCorn, Core 12900 bei 99 MHz, PCR 1088/1, VCoreRev 12900, Kickstart 51.51, Workbench 40.0. CPU- und Daten-Cache aktiv. GCC 6.5.0b für 68020/68881, vasm 2.0f für 68080. Der separate [Harness-v5-Bericht](https://github.com/Rudi7503/my_crossdev/blob/354d46359/68080-db/46-a6000-audio.md) enthält acht Sequenzen und 40 getestete Dateilogs.
 
 A ist der Stand 7f23c9f mit denselben Korrekturen für Huffman und Dequantisierung wie B. Beide verwenden PADDW und PSUBW. Die frühere 21,95×-Messung verwendete BFLYw und einen anderen Datenstrom. B verwendet aktive MP2-Subbänder, vorberechnete Gruppencodes, Q12 mit Q16 vor dem Downmix, direkte Granulendaten, AMMX für den MP3-Restpuffer und eine 9-Bit-Huffman-Tabelle. Die vier Lookup-Arrays belegen damit zusammen 139.264 statt 17.408 Byte. Die zusätzliche MP2-Bandliste braucht 3.072 Byte pro Stream auf dem 68k.
