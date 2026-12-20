@@ -1,5 +1,5 @@
 ; MP2 / MP3   |   Apollo 68080   |   Synthesefilterbank eines Kanals
-; Lesefassung von src/mp3_dct32_ammx.s (d69ffd9). Separat assemblieren.
+; Lesefassung von src/mp3_dct32_ammx.s. Separat assemblieren.
 ; Die 18 Zeitschritte laufen auf der CPU. Alle DCT- und Fensterbefehle
 ; sind hier so ausgeschrieben, wie der Assembler sie hintereinander ablegt.
 ;
@@ -431,11 +431,16 @@ _mp3_filterbank_18_ammx:
             movea.l 148(sp),a4             ; D[0], pro Block 32 Koeffizienten
             move.l  #$000007FF,d5          ; 2047 fuer Modulo 2048
 
+            move.l  #192,d1                ; Sprung um 96 Ringwoerter
+            moveq   #64,d2                 ; Sprung um 32 Ringwoerter
+
 ; Fensterblock 0 / 15   |   V ab Wort 0   |   D[0..31]   |   Startwerte
             lea     (a2,d3.l),a0           ; a0 = Ringbasis + Byteoffset
             load    (a0)+,e0               ; V[0..3] laden
+            add.l   d1,d3                 ; Offset fuer Block 1 vorbereiten
             load    (a0)+,e1               ; V[4..7] laden
             load    (a0)+,e2               ; V[8..11] laden
+            and.l   d5,d3                  ; Im 2048-Byte-Ring bleiben
             load    (a0)+,e3               ; V[12..15] laden
             pmulh   (a4)+,e0,e8            ; D[0..3] mal e0, Startwert
             pmulh   (a4)+,e1,e9            ; D[4..7] mal e1, Startwert
@@ -447,17 +452,17 @@ _mp3_filterbank_18_ammx:
             load    (a0)+,e2               ; V[24..27] laden
             load    (a0)+,e3               ; V[28..31] laden
             pmulh   (a4)+,e0,e12           ; D[16..19] mal e0, Startwert
+            lea     (a2,d3.l),a0           ; a0 zeigt jetzt auf Block 1
             pmulh   (a4)+,e1,e13           ; D[20..23] mal e1, Startwert
             pmulh   (a4)+,e2,e14           ; D[24..27] mal e2, Startwert
             pmulh   (a4)+,e3,e15           ; D[28..31] mal e3, Startwert
 
 ; Fensterblock 1 / 15   |   V ab Wort 96   |   D[32..63]   |   addieren
-            addi.l  #192,d3                ; Ringoffset um 192 Byte erhoehen
-            and.l   d5,d3                  ; Am Ringende zum Anfang springen
-            lea     (a2,d3.l),a0           ; a0 = Ringbasis + Byteoffset
             load    (a0)+,e0               ; V[96..99] laden
+            add.l   d2,d3                 ; Offset fuer Block 2 vorbereiten
             load    (a0)+,e1               ; V[100..103] laden
             load    (a0)+,e2               ; V[104..107] laden
+            and.l   d5,d3                  ; Im 2048-Byte-Ring bleiben
             load    (a0)+,e3               ; V[108..111] laden
             pmulh   (a4)+,e0,e4            ; D[32..35] mal e0, oberes Wort
             pmulh   (a4)+,e1,e5            ; D[36..39] mal e1, oberes Wort
@@ -473,6 +478,7 @@ _mp3_filterbank_18_ammx:
             load    (a0)+,e2               ; V[120..123] laden
             load    (a0)+,e3               ; V[124..127] laden
             pmulh   (a4)+,e0,e4            ; D[48..51] mal e0, oberes Wort
+            lea     (a2,d3.l),a0           ; a0 zeigt jetzt auf Block 2
             pmulh   (a4)+,e1,e5            ; D[52..55] mal e1, oberes Wort
             pmulh   (a4)+,e2,e6            ; D[56..59] mal e2, oberes Wort
             pmulh   (a4)+,e3,e7            ; D[60..63] mal e3, oberes Wort
@@ -482,12 +488,11 @@ _mp3_filterbank_18_ammx:
             paddw   e7,e15,e15             ; Summe[28..31] += e7
 
 ; Fensterblock 2 / 15   |   V ab Wort 128   |   D[64..95]   |   subtrahieren
-            addi.l  #64,d3                 ; Ringoffset um 64 Byte erhoehen
-            and.l   d5,d3                  ; Am Ringende zum Anfang springen
-            lea     (a2,d3.l),a0           ; a0 = Ringbasis + Byteoffset
             load    (a0)+,e0               ; V[128..131] laden
+            add.l   d1,d3                 ; Offset fuer Block 3 vorbereiten
             load    (a0)+,e1               ; V[132..135] laden
             load    (a0)+,e2               ; V[136..139] laden
+            and.l   d5,d3                  ; Im 2048-Byte-Ring bleiben
             load    (a0)+,e3               ; V[140..143] laden
             pmulh   (a4)+,e0,e4            ; D[64..67] mal e0, oberes Wort
             pmulh   (a4)+,e1,e5            ; D[68..71] mal e1, oberes Wort
@@ -503,6 +508,7 @@ _mp3_filterbank_18_ammx:
             load    (a0)+,e2               ; V[152..155] laden
             load    (a0)+,e3               ; V[156..159] laden
             pmulh   (a4)+,e0,e4            ; D[80..83] mal e0, oberes Wort
+            lea     (a2,d3.l),a0           ; a0 zeigt jetzt auf Block 3
             pmulh   (a4)+,e1,e5            ; D[84..87] mal e1, oberes Wort
             pmulh   (a4)+,e2,e6            ; D[88..91] mal e2, oberes Wort
             pmulh   (a4)+,e3,e7            ; D[92..95] mal e3, oberes Wort
@@ -512,12 +518,11 @@ _mp3_filterbank_18_ammx:
             psubw   e7,e15,e15             ; Summe[28..31] -= e7
 
 ; Fensterblock 3 / 15   |   V ab Wort 224   |   D[96..127]   |   subtrahieren
-            addi.l  #192,d3                ; Ringoffset um 192 Byte erhoehen
-            and.l   d5,d3                  ; Am Ringende zum Anfang springen
-            lea     (a2,d3.l),a0           ; a0 = Ringbasis + Byteoffset
             load    (a0)+,e0               ; V[224..227] laden
+            add.l   d2,d3                 ; Offset fuer Block 4 vorbereiten
             load    (a0)+,e1               ; V[228..231] laden
             load    (a0)+,e2               ; V[232..235] laden
+            and.l   d5,d3                  ; Im 2048-Byte-Ring bleiben
             load    (a0)+,e3               ; V[236..239] laden
             pmulh   (a4)+,e0,e4            ; D[96..99] mal e0, oberes Wort
             pmulh   (a4)+,e1,e5            ; D[100..103] mal e1, oberes Wort
@@ -533,6 +538,7 @@ _mp3_filterbank_18_ammx:
             load    (a0)+,e2               ; V[248..251] laden
             load    (a0)+,e3               ; V[252..255] laden
             pmulh   (a4)+,e0,e4            ; D[112..115] mal e0, oberes Wort
+            lea     (a2,d3.l),a0           ; a0 zeigt jetzt auf Block 4
             pmulh   (a4)+,e1,e5            ; D[116..119] mal e1, oberes Wort
             pmulh   (a4)+,e2,e6            ; D[120..123] mal e2, oberes Wort
             pmulh   (a4)+,e3,e7            ; D[124..127] mal e3, oberes Wort
@@ -542,12 +548,11 @@ _mp3_filterbank_18_ammx:
             psubw   e7,e15,e15             ; Summe[28..31] -= e7
 
 ; Fensterblock 4 / 15   |   V ab Wort 256   |   D[128..159]   |   addieren
-            addi.l  #64,d3                 ; Ringoffset um 64 Byte erhoehen
-            and.l   d5,d3                  ; Am Ringende zum Anfang springen
-            lea     (a2,d3.l),a0           ; a0 = Ringbasis + Byteoffset
             load    (a0)+,e0               ; V[256..259] laden
+            add.l   d1,d3                 ; Offset fuer Block 5 vorbereiten
             load    (a0)+,e1               ; V[260..263] laden
             load    (a0)+,e2               ; V[264..267] laden
+            and.l   d5,d3                  ; Im 2048-Byte-Ring bleiben
             load    (a0)+,e3               ; V[268..271] laden
             pmulh   (a4)+,e0,e4            ; D[128..131] mal e0, oberes Wort
             pmulh   (a4)+,e1,e5            ; D[132..135] mal e1, oberes Wort
@@ -563,6 +568,7 @@ _mp3_filterbank_18_ammx:
             load    (a0)+,e2               ; V[280..283] laden
             load    (a0)+,e3               ; V[284..287] laden
             pmulh   (a4)+,e0,e4            ; D[144..147] mal e0, oberes Wort
+            lea     (a2,d3.l),a0           ; a0 zeigt jetzt auf Block 5
             pmulh   (a4)+,e1,e5            ; D[148..151] mal e1, oberes Wort
             pmulh   (a4)+,e2,e6            ; D[152..155] mal e2, oberes Wort
             pmulh   (a4)+,e3,e7            ; D[156..159] mal e3, oberes Wort
@@ -572,12 +578,11 @@ _mp3_filterbank_18_ammx:
             paddw   e7,e15,e15             ; Summe[28..31] += e7
 
 ; Fensterblock 5 / 15   |   V ab Wort 352   |   D[160..191]   |   addieren
-            addi.l  #192,d3                ; Ringoffset um 192 Byte erhoehen
-            and.l   d5,d3                  ; Am Ringende zum Anfang springen
-            lea     (a2,d3.l),a0           ; a0 = Ringbasis + Byteoffset
             load    (a0)+,e0               ; V[352..355] laden
+            add.l   d2,d3                 ; Offset fuer Block 6 vorbereiten
             load    (a0)+,e1               ; V[356..359] laden
             load    (a0)+,e2               ; V[360..363] laden
+            and.l   d5,d3                  ; Im 2048-Byte-Ring bleiben
             load    (a0)+,e3               ; V[364..367] laden
             pmulh   (a4)+,e0,e4            ; D[160..163] mal e0, oberes Wort
             pmulh   (a4)+,e1,e5            ; D[164..167] mal e1, oberes Wort
@@ -593,6 +598,7 @@ _mp3_filterbank_18_ammx:
             load    (a0)+,e2               ; V[376..379] laden
             load    (a0)+,e3               ; V[380..383] laden
             pmulh   (a4)+,e0,e4            ; D[176..179] mal e0, oberes Wort
+            lea     (a2,d3.l),a0           ; a0 zeigt jetzt auf Block 6
             pmulh   (a4)+,e1,e5            ; D[180..183] mal e1, oberes Wort
             pmulh   (a4)+,e2,e6            ; D[184..187] mal e2, oberes Wort
             pmulh   (a4)+,e3,e7            ; D[188..191] mal e3, oberes Wort
@@ -602,12 +608,11 @@ _mp3_filterbank_18_ammx:
             paddw   e7,e15,e15             ; Summe[28..31] += e7
 
 ; Fensterblock 6 / 15   |   V ab Wort 384   |   D[192..223]   |   subtrahieren
-            addi.l  #64,d3                 ; Ringoffset um 64 Byte erhoehen
-            and.l   d5,d3                  ; Am Ringende zum Anfang springen
-            lea     (a2,d3.l),a0           ; a0 = Ringbasis + Byteoffset
             load    (a0)+,e0               ; V[384..387] laden
+            add.l   d1,d3                 ; Offset fuer Block 7 vorbereiten
             load    (a0)+,e1               ; V[388..391] laden
             load    (a0)+,e2               ; V[392..395] laden
+            and.l   d5,d3                  ; Im 2048-Byte-Ring bleiben
             load    (a0)+,e3               ; V[396..399] laden
             pmulh   (a4)+,e0,e4            ; D[192..195] mal e0, oberes Wort
             pmulh   (a4)+,e1,e5            ; D[196..199] mal e1, oberes Wort
@@ -623,6 +628,7 @@ _mp3_filterbank_18_ammx:
             load    (a0)+,e2               ; V[408..411] laden
             load    (a0)+,e3               ; V[412..415] laden
             pmulh   (a4)+,e0,e4            ; D[208..211] mal e0, oberes Wort
+            lea     (a2,d3.l),a0           ; a0 zeigt jetzt auf Block 7
             pmulh   (a4)+,e1,e5            ; D[212..215] mal e1, oberes Wort
             pmulh   (a4)+,e2,e6            ; D[216..219] mal e2, oberes Wort
             pmulh   (a4)+,e3,e7            ; D[220..223] mal e3, oberes Wort
@@ -632,12 +638,11 @@ _mp3_filterbank_18_ammx:
             psubw   e7,e15,e15             ; Summe[28..31] -= e7
 
 ; Fensterblock 7 / 15   |   V ab Wort 480   |   D[224..255]   |   subtrahieren
-            addi.l  #192,d3                ; Ringoffset um 192 Byte erhoehen
-            and.l   d5,d3                  ; Am Ringende zum Anfang springen
-            lea     (a2,d3.l),a0           ; a0 = Ringbasis + Byteoffset
             load    (a0)+,e0               ; V[480..483] laden
+            add.l   d2,d3                 ; Offset fuer Block 8 vorbereiten
             load    (a0)+,e1               ; V[484..487] laden
             load    (a0)+,e2               ; V[488..491] laden
+            and.l   d5,d3                  ; Im 2048-Byte-Ring bleiben
             load    (a0)+,e3               ; V[492..495] laden
             pmulh   (a4)+,e0,e4            ; D[224..227] mal e0, oberes Wort
             pmulh   (a4)+,e1,e5            ; D[228..231] mal e1, oberes Wort
@@ -653,6 +658,7 @@ _mp3_filterbank_18_ammx:
             load    (a0)+,e2               ; V[504..507] laden
             load    (a0)+,e3               ; V[508..511] laden
             pmulh   (a4)+,e0,e4            ; D[240..243] mal e0, oberes Wort
+            lea     (a2,d3.l),a0           ; a0 zeigt jetzt auf Block 8
             pmulh   (a4)+,e1,e5            ; D[244..247] mal e1, oberes Wort
             pmulh   (a4)+,e2,e6            ; D[248..251] mal e2, oberes Wort
             pmulh   (a4)+,e3,e7            ; D[252..255] mal e3, oberes Wort
@@ -662,12 +668,11 @@ _mp3_filterbank_18_ammx:
             psubw   e7,e15,e15             ; Summe[28..31] -= e7
 
 ; Fensterblock 8 / 15   |   V ab Wort 512   |   D[256..287]   |   addieren
-            addi.l  #64,d3                 ; Ringoffset um 64 Byte erhoehen
-            and.l   d5,d3                  ; Am Ringende zum Anfang springen
-            lea     (a2,d3.l),a0           ; a0 = Ringbasis + Byteoffset
             load    (a0)+,e0               ; V[512..515] laden
+            add.l   d1,d3                 ; Offset fuer Block 9 vorbereiten
             load    (a0)+,e1               ; V[516..519] laden
             load    (a0)+,e2               ; V[520..523] laden
+            and.l   d5,d3                  ; Im 2048-Byte-Ring bleiben
             load    (a0)+,e3               ; V[524..527] laden
             pmulh   (a4)+,e0,e4            ; D[256..259] mal e0, oberes Wort
             pmulh   (a4)+,e1,e5            ; D[260..263] mal e1, oberes Wort
@@ -683,6 +688,7 @@ _mp3_filterbank_18_ammx:
             load    (a0)+,e2               ; V[536..539] laden
             load    (a0)+,e3               ; V[540..543] laden
             pmulh   (a4)+,e0,e4            ; D[272..275] mal e0, oberes Wort
+            lea     (a2,d3.l),a0           ; a0 zeigt jetzt auf Block 9
             pmulh   (a4)+,e1,e5            ; D[276..279] mal e1, oberes Wort
             pmulh   (a4)+,e2,e6            ; D[280..283] mal e2, oberes Wort
             pmulh   (a4)+,e3,e7            ; D[284..287] mal e3, oberes Wort
@@ -692,12 +698,11 @@ _mp3_filterbank_18_ammx:
             paddw   e7,e15,e15             ; Summe[28..31] += e7
 
 ; Fensterblock 9 / 15   |   V ab Wort 608   |   D[288..319]   |   addieren
-            addi.l  #192,d3                ; Ringoffset um 192 Byte erhoehen
-            and.l   d5,d3                  ; Am Ringende zum Anfang springen
-            lea     (a2,d3.l),a0           ; a0 = Ringbasis + Byteoffset
             load    (a0)+,e0               ; V[608..611] laden
+            add.l   d2,d3                 ; Offset fuer Block 10 vorbereiten
             load    (a0)+,e1               ; V[612..615] laden
             load    (a0)+,e2               ; V[616..619] laden
+            and.l   d5,d3                  ; Im 2048-Byte-Ring bleiben
             load    (a0)+,e3               ; V[620..623] laden
             pmulh   (a4)+,e0,e4            ; D[288..291] mal e0, oberes Wort
             pmulh   (a4)+,e1,e5            ; D[292..295] mal e1, oberes Wort
@@ -713,6 +718,7 @@ _mp3_filterbank_18_ammx:
             load    (a0)+,e2               ; V[632..635] laden
             load    (a0)+,e3               ; V[636..639] laden
             pmulh   (a4)+,e0,e4            ; D[304..307] mal e0, oberes Wort
+            lea     (a2,d3.l),a0           ; a0 zeigt jetzt auf Block 10
             pmulh   (a4)+,e1,e5            ; D[308..311] mal e1, oberes Wort
             pmulh   (a4)+,e2,e6            ; D[312..315] mal e2, oberes Wort
             pmulh   (a4)+,e3,e7            ; D[316..319] mal e3, oberes Wort
@@ -722,12 +728,11 @@ _mp3_filterbank_18_ammx:
             paddw   e7,e15,e15             ; Summe[28..31] += e7
 
 ; Fensterblock 10 / 15   |   V ab Wort 640   |   D[320..351]   |   subtrahieren
-            addi.l  #64,d3                 ; Ringoffset um 64 Byte erhoehen
-            and.l   d5,d3                  ; Am Ringende zum Anfang springen
-            lea     (a2,d3.l),a0           ; a0 = Ringbasis + Byteoffset
             load    (a0)+,e0               ; V[640..643] laden
+            add.l   d1,d3                 ; Offset fuer Block 11 vorbereiten
             load    (a0)+,e1               ; V[644..647] laden
             load    (a0)+,e2               ; V[648..651] laden
+            and.l   d5,d3                  ; Im 2048-Byte-Ring bleiben
             load    (a0)+,e3               ; V[652..655] laden
             pmulh   (a4)+,e0,e4            ; D[320..323] mal e0, oberes Wort
             pmulh   (a4)+,e1,e5            ; D[324..327] mal e1, oberes Wort
@@ -743,6 +748,7 @@ _mp3_filterbank_18_ammx:
             load    (a0)+,e2               ; V[664..667] laden
             load    (a0)+,e3               ; V[668..671] laden
             pmulh   (a4)+,e0,e4            ; D[336..339] mal e0, oberes Wort
+            lea     (a2,d3.l),a0           ; a0 zeigt jetzt auf Block 11
             pmulh   (a4)+,e1,e5            ; D[340..343] mal e1, oberes Wort
             pmulh   (a4)+,e2,e6            ; D[344..347] mal e2, oberes Wort
             pmulh   (a4)+,e3,e7            ; D[348..351] mal e3, oberes Wort
@@ -752,12 +758,11 @@ _mp3_filterbank_18_ammx:
             psubw   e7,e15,e15             ; Summe[28..31] -= e7
 
 ; Fensterblock 11 / 15   |   V ab Wort 736   |   D[352..383]   |   subtrahieren
-            addi.l  #192,d3                ; Ringoffset um 192 Byte erhoehen
-            and.l   d5,d3                  ; Am Ringende zum Anfang springen
-            lea     (a2,d3.l),a0           ; a0 = Ringbasis + Byteoffset
             load    (a0)+,e0               ; V[736..739] laden
+            add.l   d2,d3                 ; Offset fuer Block 12 vorbereiten
             load    (a0)+,e1               ; V[740..743] laden
             load    (a0)+,e2               ; V[744..747] laden
+            and.l   d5,d3                  ; Im 2048-Byte-Ring bleiben
             load    (a0)+,e3               ; V[748..751] laden
             pmulh   (a4)+,e0,e4            ; D[352..355] mal e0, oberes Wort
             pmulh   (a4)+,e1,e5            ; D[356..359] mal e1, oberes Wort
@@ -773,6 +778,7 @@ _mp3_filterbank_18_ammx:
             load    (a0)+,e2               ; V[760..763] laden
             load    (a0)+,e3               ; V[764..767] laden
             pmulh   (a4)+,e0,e4            ; D[368..371] mal e0, oberes Wort
+            lea     (a2,d3.l),a0           ; a0 zeigt jetzt auf Block 12
             pmulh   (a4)+,e1,e5            ; D[372..375] mal e1, oberes Wort
             pmulh   (a4)+,e2,e6            ; D[376..379] mal e2, oberes Wort
             pmulh   (a4)+,e3,e7            ; D[380..383] mal e3, oberes Wort
@@ -782,12 +788,11 @@ _mp3_filterbank_18_ammx:
             psubw   e7,e15,e15             ; Summe[28..31] -= e7
 
 ; Fensterblock 12 / 15   |   V ab Wort 768   |   D[384..415]   |   addieren
-            addi.l  #64,d3                 ; Ringoffset um 64 Byte erhoehen
-            and.l   d5,d3                  ; Am Ringende zum Anfang springen
-            lea     (a2,d3.l),a0           ; a0 = Ringbasis + Byteoffset
             load    (a0)+,e0               ; V[768..771] laden
+            add.l   d1,d3                 ; Offset fuer Block 13 vorbereiten
             load    (a0)+,e1               ; V[772..775] laden
             load    (a0)+,e2               ; V[776..779] laden
+            and.l   d5,d3                  ; Im 2048-Byte-Ring bleiben
             load    (a0)+,e3               ; V[780..783] laden
             pmulh   (a4)+,e0,e4            ; D[384..387] mal e0, oberes Wort
             pmulh   (a4)+,e1,e5            ; D[388..391] mal e1, oberes Wort
@@ -803,6 +808,7 @@ _mp3_filterbank_18_ammx:
             load    (a0)+,e2               ; V[792..795] laden
             load    (a0)+,e3               ; V[796..799] laden
             pmulh   (a4)+,e0,e4            ; D[400..403] mal e0, oberes Wort
+            lea     (a2,d3.l),a0           ; a0 zeigt jetzt auf Block 13
             pmulh   (a4)+,e1,e5            ; D[404..407] mal e1, oberes Wort
             pmulh   (a4)+,e2,e6            ; D[408..411] mal e2, oberes Wort
             pmulh   (a4)+,e3,e7            ; D[412..415] mal e3, oberes Wort
@@ -812,12 +818,11 @@ _mp3_filterbank_18_ammx:
             paddw   e7,e15,e15             ; Summe[28..31] += e7
 
 ; Fensterblock 13 / 15   |   V ab Wort 864   |   D[416..447]   |   addieren
-            addi.l  #192,d3                ; Ringoffset um 192 Byte erhoehen
-            and.l   d5,d3                  ; Am Ringende zum Anfang springen
-            lea     (a2,d3.l),a0           ; a0 = Ringbasis + Byteoffset
             load    (a0)+,e0               ; V[864..867] laden
+            add.l   d2,d3                 ; Offset fuer Block 14 vorbereiten
             load    (a0)+,e1               ; V[868..871] laden
             load    (a0)+,e2               ; V[872..875] laden
+            and.l   d5,d3                  ; Im 2048-Byte-Ring bleiben
             load    (a0)+,e3               ; V[876..879] laden
             pmulh   (a4)+,e0,e4            ; D[416..419] mal e0, oberes Wort
             pmulh   (a4)+,e1,e5            ; D[420..423] mal e1, oberes Wort
@@ -833,6 +838,7 @@ _mp3_filterbank_18_ammx:
             load    (a0)+,e2               ; V[888..891] laden
             load    (a0)+,e3               ; V[892..895] laden
             pmulh   (a4)+,e0,e4            ; D[432..435] mal e0, oberes Wort
+            lea     (a2,d3.l),a0           ; a0 zeigt jetzt auf Block 14
             pmulh   (a4)+,e1,e5            ; D[436..439] mal e1, oberes Wort
             pmulh   (a4)+,e2,e6            ; D[440..443] mal e2, oberes Wort
             pmulh   (a4)+,e3,e7            ; D[444..447] mal e3, oberes Wort
@@ -842,12 +848,11 @@ _mp3_filterbank_18_ammx:
             paddw   e7,e15,e15             ; Summe[28..31] += e7
 
 ; Fensterblock 14 / 15   |   V ab Wort 896   |   D[448..479]   |   subtrahieren
-            addi.l  #64,d3                 ; Ringoffset um 64 Byte erhoehen
-            and.l   d5,d3                  ; Am Ringende zum Anfang springen
-            lea     (a2,d3.l),a0           ; a0 = Ringbasis + Byteoffset
             load    (a0)+,e0               ; V[896..899] laden
+            add.l   d1,d3                 ; Offset fuer Block 15 vorbereiten
             load    (a0)+,e1               ; V[900..903] laden
             load    (a0)+,e2               ; V[904..907] laden
+            and.l   d5,d3                  ; Im 2048-Byte-Ring bleiben
             load    (a0)+,e3               ; V[908..911] laden
             pmulh   (a4)+,e0,e4            ; D[448..451] mal e0, oberes Wort
             pmulh   (a4)+,e1,e5            ; D[452..455] mal e1, oberes Wort
@@ -863,6 +868,7 @@ _mp3_filterbank_18_ammx:
             load    (a0)+,e2               ; V[920..923] laden
             load    (a0)+,e3               ; V[924..927] laden
             pmulh   (a4)+,e0,e4            ; D[464..467] mal e0, oberes Wort
+            lea     (a2,d3.l),a0           ; a0 zeigt jetzt auf Block 15
             pmulh   (a4)+,e1,e5            ; D[468..471] mal e1, oberes Wort
             pmulh   (a4)+,e2,e6            ; D[472..475] mal e2, oberes Wort
             pmulh   (a4)+,e3,e7            ; D[476..479] mal e3, oberes Wort
@@ -872,9 +878,6 @@ _mp3_filterbank_18_ammx:
             psubw   e7,e15,e15             ; Summe[28..31] -= e7
 
 ; Fensterblock 15 / 15   |   V ab Wort 992   |   D[480..511]   |   subtrahieren
-            addi.l  #192,d3                ; Ringoffset um 192 Byte erhoehen
-            and.l   d5,d3                  ; Am Ringende zum Anfang springen
-            lea     (a2,d3.l),a0           ; a0 = Ringbasis + Byteoffset
             load    (a0)+,e0               ; V[992..995] laden
             load    (a0)+,e1               ; V[996..999] laden
             load    (a0)+,e2               ; V[1000..1003] laden

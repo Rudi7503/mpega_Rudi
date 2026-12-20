@@ -33,14 +33,18 @@ dct_odd    macro
             paddw   e5,\6,\6
             endm
 
-; Advance to the next 32-word window slice and apply its sign.
+; d1 = 192, d2 = 64. Prepare the next address while using the current one.
+; Zero third argument on the final tap skips the lookahead.
 win_tap     macro
-            addi.l  #\1,d3
-            and.l   d5,d3
-            lea     (a2,d3.l),a0
             load    (a0)+,e0
+            ifne    \3
+            add.l   \1,d3
+            endc
             load    (a0)+,e1
             load    (a0)+,e2
+            ifne    \3
+            and.l   d5,d3
+            endc
             load    (a0)+,e3
             pmulh   (a4)+,e0,e4
             pmulh   (a4)+,e1,e5
@@ -55,6 +59,9 @@ win_tap     macro
             load    (a0)+,e2
             load    (a0)+,e3
             pmulh   (a4)+,e0,e4
+            ifne    \3
+            lea     (a2,d3.l),a0
+            endc
             pmulh   (a4)+,e1,e5
             pmulh   (a4)+,e2,e6
             pmulh   (a4)+,e3,e7
@@ -231,11 +238,15 @@ _mp3_filterbank_18_ammx:
             add.l   d3,d3               ; vp_bytes
             movea.l 148(sp),a4          ; d_q14
             move.l  #$000007FF,d5
+            move.l  #192,d1
+            moveq   #64,d2
             ; First tap uses the current ring block. No previous sum.
             lea     (a2,d3.l),a0
             load    (a0)+,e0
+            add.l   d1,d3
             load    (a0)+,e1
             load    (a0)+,e2
+            and.l   d5,d3
             load    (a0)+,e3
             pmulh   (a4)+,e0,e8
             pmulh   (a4)+,e1,e9
@@ -246,18 +257,19 @@ _mp3_filterbank_18_ammx:
             load    (a0)+,e2
             load    (a0)+,e3
             pmulh   (a4)+,e0,e12
+            lea     (a2,d3.l),a0
             pmulh   (a4)+,e1,e13
             pmulh   (a4)+,e2,e14
             pmulh   (a4)+,e3,e15
-            win_tap 192,paddw
-            win_tap 64,psubw
-            win_tap 192,psubw
             rept    3
-            win_tap 64,paddw
-            win_tap 192,paddw
-            win_tap 64,psubw
-            win_tap 192,psubw
+            win_tap d2,paddw,1
+            win_tap d1,psubw,1
+            win_tap d2,psubw,1
+            win_tap d1,paddw,1
             endr
+            win_tap d2,paddw,1
+            win_tap d1,psubw,1
+            win_tap d2,psubw,0
 
             ; --- 5. Shift << 6, Clamp, Store ---
             movea.l a6,a0               ; pcm_dst
