@@ -1,6 +1,6 @@
 # A6000 · MP2 und MP3 · 20.12.2026
 
-Die [zweite Messreihe](filterbank/README.md) vergleicht die neue gemeinsame Synthese mit dem hier dokumentierten Stand e3c9b16. Prüfsummen und Zeiten unten gehören zur ersten Reihe.
+**Aktueller Stand** mit [zentrierter MP2-Dequantisierung](mp2-centered/README.md) und [optimierter gemeinsamer Synthese](filterbank/README.md). Mit Musik erreichen MP2 und MP3 jetzt 22,40× bzw. 14,03× Echtzeit. Prüfsummen und Zeiten unten gehören zur ersten Reihe e3c9b16.
 
 Apollo UniCorn, Core 12900 bei 99 MHz, PCR 1088/1, VCoreRev 12900, Kickstart 51.51, Workbench 40.0. CPU- und Daten-Cache aktiv. GCC 6.5.0b für 68020/68881, vasm 2.0f für 68080. Der separate [Harness-v5-Bericht](https://github.com/Rudi7503/my_crossdev/blob/354d46359/68080-db/46-a6000-audio.md) enthält acht Sequenzen und 40 getestete Dateilogs.
 

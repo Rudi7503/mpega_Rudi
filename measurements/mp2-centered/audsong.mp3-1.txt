@@ -1,0 +1,2 @@
+RAM:audsong.mp3 layer=3 rate=44100 channels=1
+frames=1149 diff=0 PASS

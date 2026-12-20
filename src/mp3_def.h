@@ -92,7 +92,7 @@ void mp3_synthesize_granule_bt(float in[32][18], int16_t *pcm_out, int channels,
 void mp3_synthesize_granule_bt_q18(const int32_t in_q18[32][18], int16_t *pcm_out, int channels, int block_type, int mixed_block_flag, int nz_end);
 
 typedef struct {
-    int sb, ch, levels, bits, shared;
+    int sb, ch, center, bits, shared;
     const int8_t (*triplets)[4];
     uint32_t scale[2][3];
 } MP2Band;

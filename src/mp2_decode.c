@@ -18,10 +18,10 @@ void mp2_init_triplets(void)
         for (int code = 0; code < size; ++code) {
             int value = code;
             int8_t *dst = triplets[offset++];
-            dst[0] = 2 * (value % levels) + 1 - levels;
+            dst[0] = (value % levels) - (levels >> 1);
             value /= levels;
-            dst[1] = 2 * (value % levels) + 1 - levels;
-            dst[2] = 2 * (value / levels) + 1 - levels;
+            dst[1] = (value % levels) - (levels >> 1);
+            dst[2] = (value / levels) - (levels >> 1);
         }
     }
 }
@@ -41,10 +41,18 @@ static inline void mp2_br_init(MP2BitReader *br, const uint8_t *data, int len) {
 }
 
 static inline uint32_t mp2_br_read(MP2BitReader *br, int n) {
-    while (br->bits < n) {
-        uint32_t b = (br->ptr < br->end) ? *br->ptr++ : 0U;
-        br->buf = (br->buf << 8) | b;
-        br->bits += 8;
+    /* Reads are at most 16 bits. One refill leaves at most 31 bits.
+       Preserve zero extension at the boundary, including truncated frames. */
+    if (br->bits < n) {
+        uint32_t word = 0;
+        if (br->end - br->ptr >= 2) {
+            word = ((uint32_t)br->ptr[0] << 8) | br->ptr[1];
+            br->ptr += 2;
+        } else if (br->ptr < br->end) {
+            word = (uint32_t)*br->ptr++ << 8;
+        }
+        br->buf = (br->buf << 16) | word;
+        br->bits += 16;
     }
     br->bits -= n;
     uint32_t val = (br->buf >> br->bits) & ((1U << n) - 1U);
@@ -65,8 +73,11 @@ static int mp2_select_table(const MP3Header *hdr) {
     return (hdr->sample_rate == 48000) ? 0 : 1;
 }
 
-static inline int32_t mp2_dequant(int s_int, uint32_t scale_q30) {
-    return (int32_t)(((int64_t)s_int * (int64_t)scale_q30) >> 14);
+/* All level counts are odd. The old numerator was exactly twice
+   (code - levels/2). Halving before multiplication fits signed 32 bits
+   even for unused codes (see tests/quant.c). Keep the original Q16. */
+static inline int32_t mp2_dequant(int centered, uint32_t scale_q30) {
+    return (centered * (int32_t)scale_q30) >> 13;
 }
 
 int mp2_decode_frame(const uint8_t *frame_buf, const MP3Header *hdr,
@@ -146,7 +157,7 @@ int mp2_decode_frame(const uint8_t *frame_buf, const MP3Header *hdr,
                     MP2Band *band = &bands[count++];
                     band->sb = sb;
                     band->ch = ch;
-                    band->levels = mp2_nlevels[q];
+                    band->center = mp2_nlevels[q] >> 1;
                     band->bits = mp2_bits[q];
                     band->triplets = group_table[q];
                     band->shared = shared;
@@ -172,7 +183,7 @@ int mp2_decode_frame(const uint8_t *frame_buf, const MP3Header *hdr,
             int base_t = gr * 12 + t * 3;
             for (const MP2Band *band = bands; band < bands + count; ++band) {
                 int sb = band->sb;
-                int nlevels = band->levels;
+                int center = band->center;
                 int nbits = band->bits;
                 int d0, d1, d2;
                 if (band->triplets) {
@@ -181,9 +192,9 @@ int mp2_decode_frame(const uint8_t *frame_buf, const MP3Header *hdr,
                     d1 = codes[1];
                     d2 = codes[2];
                 } else {
-                    d0 = 2 * (int)mp2_br_read(&br, nbits) + 1 - nlevels;
-                    d1 = 2 * (int)mp2_br_read(&br, nbits) + 1 - nlevels;
-                    d2 = 2 * (int)mp2_br_read(&br, nbits) + 1 - nlevels;
+                    d0 = (int)mp2_br_read(&br, nbits) - center;
+                    d1 = (int)mp2_br_read(&br, nbits) - center;
+                    d2 = (int)mp2_br_read(&br, nbits) - center;
                 }
                 for (int out = band->ch; out <= band->ch + band->shared; ++out) {
                     uint32_t scale = band->scale[out][gr];

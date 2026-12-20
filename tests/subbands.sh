@@ -2,6 +2,9 @@
 # Run after build.sh and vectors.py. Dump the Q12 samples before synthesis.
 set -e
 cd "$(dirname "$0")/.."
+gcc -O2 -Wall -fsanitize=undefined,bounds -fno-sanitize-recover=all \
+    -ffunction-sections -Wl,--gc-sections -DMPEGA_LIBRARY_BUILD -Isrc tests/quant.c -o build/quant
+build/quant
 for variant in base fast; do
     src=build/$variant/src
     flags=()
