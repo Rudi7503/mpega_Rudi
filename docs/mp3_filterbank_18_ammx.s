@@ -1,0 +1,1044 @@
+; MP2 / MP3   |   Apollo 68080   |   Synthesefilterbank eines Kanals
+; Lesefassung von src/mp3_dct32_ammx.s (d69ffd9). Separat assemblieren.
+; Die 18 Zeitschritte laufen auf der CPU. Alle DCT- und Fensterbefehle
+; sind hier so ausgeschrieben, wie der Assembler sie hintereinander ablegt.
+;
+; Pro Zeitschritt entstehen aus 32 Subbandwerten 32 PCM-Werte.
+; Ein E-Register enthaelt vier 16-Bit-Werte. LOAD und STORE bewegen 8 Byte.
+; PMULH bildet pro Spur das obere Wort des vorzeichenbehafteten Produkts.
+; PADDW und PSUBW rechnen modulo 65536. PSUBW A,B,C ergibt C = B - A.
+;
+; a5 = Eingabe, a6 = Ausgabe, d7 = Zaehler fuer die 18 Zeitschritte.
+; DCT: a0 = Koeffizienten, e0..e3 = Differenzen, e8..e15 = Ergebnisse.
+; Fenster: a2 = Ringbasis, d3 = Byteoffset, d5 = Maske, a0 = Lesezeiger,
+;          a4 = Fensterkoeffizienten, e8..e15 = 32 parallele Teilsummen.
+; Stack nach dem Sichern: 0..63 PCM-Puffer, 64 Ringposition in Woertern,
+; 68/72/76 Sicherung a5/a6/d7, 80/84 Ausgabeschritte in Byte je Block/Wert.
+
+            section code,code
+            xdef    _mp3_filterbank_18_ammx
+
+; void mp3_filterbank_18_ammx(const int16_t time_samples_q12[18][32],
+;                             int16_t V[1024],
+;                             int *v_pos_ptr,
+;                             const int16_t *d_q14,
+;                             int16_t *pcm_dst,
+;                             int channels,
+;                             const int16_t *dct32_ammx_q15);
+
+; 1   Eintritt und Stackrahmen
+_mp3_filterbank_18_ammx:
+            movea.l 4(sp),a0               ; Eingabe vor dem Sichern der Register lesen
+            movea.l 20(sp),a1              ; Zieladresse des ersten PCM-Werts
+            movem.l d2-d7/a2-a6,-(sp)      ; C-Aufrufer erwartet diese Register unveraendert
+            suba.w  #88,sp                 ; Fester lokaler Speicher
+            movea.l a0,a5                  ; Erste Zeile mit 32 Subbandwerten
+            movea.l 144(sp),a0             ; Adresse der Ringposition
+            move.l  (a0),64(sp)            ; Position lokal weiterfuehren
+            movea.l a1,a6                  ; PCM-Ziel
+            moveq   #17,d7                 ; DBRA zaehlt von 17 bis 0
+            move.l  156(sp),d0             ; Abstand zweier PCM-Werte in Woertern
+            add.l   d0,d0                  ; In Byte umrechnen
+            move.l  d0,84(sp)              ; Schritt je PCM-Wert
+            lsl.l   #5,d0                  ; 32 Werte je Block
+            move.l  d0,80(sp)              ; Schritt je Block
+
+; 2   Hauptschleife fuer einen Zeitschritt
+.fa18_loop:
+            move.l  64(sp),d0              ; Ringposition in Woertern
+            subi.l  #64,d0                 ; Platz fuer 64 neue Werte
+            andi.l  #1023,d0               ; Modulo 1024 Woerter
+            move.l  d0,64(sp)              ; Start des neuen Ringblocks
+
+; 3   Spiegelpaare mit x[i] und x[31-i] bilden.
+; Die Differenzen bleiben bis zur ungeraden DCT in e0..e3.
+            load    0(a5),e8               ; x[0..3]
+            load    56(a5),e9              ; x[28..31]
+            vperm   #$67452301,e9,e9,e9    ; Wortreihenfolge umkehren
+            paddw   e9,e8,e4               ; Summe der vier Spiegelpaare
+            psubw   e9,e8,e0               ; Differenz links minus rechts
+            load    8(a5),e8               ; x[4..7]
+            load    48(a5),e9              ; x[24..27]
+            vperm   #$67452301,e9,e9,e9    ; Wortreihenfolge umkehren
+            paddw   e9,e8,e5               ; Summe der vier Spiegelpaare
+            psubw   e9,e8,e1               ; Differenz links minus rechts
+            load    16(a5),e8              ; x[8..11]
+            load    40(a5),e9              ; x[20..23]
+            vperm   #$67452301,e9,e9,e9    ; Wortreihenfolge umkehren
+            paddw   e9,e8,e6               ; Summe der vier Spiegelpaare
+            psubw   e9,e8,e2               ; Differenz links minus rechts
+            load    24(a5),e8              ; x[12..15]
+            load    32(a5),e9              ; x[16..19]
+            vperm   #$67452301,e9,e9,e9    ; Wortreihenfolge umkehren
+            paddw   e9,e8,e7               ; Summe der vier Spiegelpaare
+            psubw   e9,e8,e3               ; Differenz links minus rechts
+            vperm   #$67452301,e7,e7,e7    ; Zweite Stufe: Summen spiegeln
+            paddw   e7,e4,e12              ; EE[0..3]
+            psubw   e7,e4,e14              ; EO[0..3]
+
+            vperm   #$67452301,e6,e6,e6
+            paddw   e6,e5,e13              ; EE[4..7]
+            psubw   e6,e5,e15              ; EO[4..7]
+
+; 4   DCT32. Y bezeichnet die 32 Ausgabewerte vor der Spiegelung.
+; Jedes VPERM verteilt ein Eingabewort auf alle vier Spuren.
+; Das erste Produkt jeder Gruppe ersetzt das Nullsetzen und die erste Addition.
+            movea.l 160(sp),a0             ; Anfang der 384 DCT-Koeffizienten
+
+; DCT   EE[0]   |   Koeffizienten ab Wort 0
+            vperm   #$01010101,e12,e12,e4  ; EE[0] viermal in e4
+            pmulh   (a0)+,e4,e8            ; Startwerte fuer Y[0,4,8,12]
+            pmulh   (a0)+,e4,e9            ; Startwerte fuer Y[16,20,24,28]
+
+; DCT   EE[1]   |   Koeffizienten ab Wort 8
+            vperm   #$23232323,e12,e12,e4  ; EE[1] viermal in e4
+            pmulh   (a0)+,e4,e5            ; K[8..11] mal e4, obere Woerter
+            paddw   e5,e8,e8               ; Addieren zu Y[0,4,8,12]
+            pmulh   (a0)+,e4,e5            ; K[12..15] mal e4, obere Woerter
+            paddw   e5,e9,e9               ; Addieren zu Y[16,20,24,28]
+
+; DCT   EE[2]   |   Koeffizienten ab Wort 16
+            vperm   #$45454545,e12,e12,e4  ; EE[2] viermal in e4
+            pmulh   (a0)+,e4,e5            ; K[16..19] mal e4, obere Woerter
+            paddw   e5,e8,e8               ; Addieren zu Y[0,4,8,12]
+            pmulh   (a0)+,e4,e5            ; K[20..23] mal e4, obere Woerter
+            paddw   e5,e9,e9               ; Addieren zu Y[16,20,24,28]
+
+; DCT   EE[3]   |   Koeffizienten ab Wort 24
+            vperm   #$67676767,e12,e12,e4  ; EE[3] viermal in e4
+            pmulh   (a0)+,e4,e5            ; K[24..27] mal e4, obere Woerter
+            paddw   e5,e8,e8               ; Addieren zu Y[0,4,8,12]
+            pmulh   (a0)+,e4,e5            ; K[28..31] mal e4, obere Woerter
+            paddw   e5,e9,e9               ; Addieren zu Y[16,20,24,28]
+
+; DCT   EE[4]   |   Koeffizienten ab Wort 32
+            vperm   #$01010101,e13,e13,e4  ; EE[4] viermal in e4
+            pmulh   (a0)+,e4,e5            ; K[32..35] mal e4, obere Woerter
+            paddw   e5,e8,e8               ; Addieren zu Y[0,4,8,12]
+            pmulh   (a0)+,e4,e5            ; K[36..39] mal e4, obere Woerter
+            paddw   e5,e9,e9               ; Addieren zu Y[16,20,24,28]
+
+; DCT   EE[5]   |   Koeffizienten ab Wort 40
+            vperm   #$23232323,e13,e13,e4  ; EE[5] viermal in e4
+            pmulh   (a0)+,e4,e5            ; K[40..43] mal e4, obere Woerter
+            paddw   e5,e8,e8               ; Addieren zu Y[0,4,8,12]
+            pmulh   (a0)+,e4,e5            ; K[44..47] mal e4, obere Woerter
+            paddw   e5,e9,e9               ; Addieren zu Y[16,20,24,28]
+
+; DCT   EE[6]   |   Koeffizienten ab Wort 48
+            vperm   #$45454545,e13,e13,e4  ; EE[6] viermal in e4
+            pmulh   (a0)+,e4,e5            ; K[48..51] mal e4, obere Woerter
+            paddw   e5,e8,e8               ; Addieren zu Y[0,4,8,12]
+            pmulh   (a0)+,e4,e5            ; K[52..55] mal e4, obere Woerter
+            paddw   e5,e9,e9               ; Addieren zu Y[16,20,24,28]
+
+; DCT   EE[7]   |   Koeffizienten ab Wort 56
+            vperm   #$67676767,e13,e13,e4  ; EE[7] viermal in e4
+            pmulh   (a0)+,e4,e5            ; K[56..59] mal e4, obere Woerter
+            paddw   e5,e8,e8               ; Addieren zu Y[0,4,8,12]
+            pmulh   (a0)+,e4,e5            ; K[60..63] mal e4, obere Woerter
+            paddw   e5,e9,e9               ; Addieren zu Y[16,20,24,28]
+
+; DCT   EO[0]   |   Koeffizienten ab Wort 64
+            vperm   #$01010101,e14,e14,e4  ; EO[0] viermal in e4
+            pmulh   (a0)+,e4,e10           ; Startwerte fuer Y[2,6,10,14]
+            pmulh   (a0)+,e4,e11           ; Startwerte fuer Y[18,22,26,30]
+
+; DCT   EO[1]   |   Koeffizienten ab Wort 72
+            vperm   #$23232323,e14,e14,e4  ; EO[1] viermal in e4
+            pmulh   (a0)+,e4,e5            ; K[72..75] mal e4, obere Woerter
+            paddw   e5,e10,e10             ; Addieren zu Y[2,6,10,14]
+            pmulh   (a0)+,e4,e5            ; K[76..79] mal e4, obere Woerter
+            paddw   e5,e11,e11             ; Addieren zu Y[18,22,26,30]
+
+; DCT   EO[2]   |   Koeffizienten ab Wort 80
+            vperm   #$45454545,e14,e14,e4  ; EO[2] viermal in e4
+            pmulh   (a0)+,e4,e5            ; K[80..83] mal e4, obere Woerter
+            paddw   e5,e10,e10             ; Addieren zu Y[2,6,10,14]
+            pmulh   (a0)+,e4,e5            ; K[84..87] mal e4, obere Woerter
+            paddw   e5,e11,e11             ; Addieren zu Y[18,22,26,30]
+
+; DCT   EO[3]   |   Koeffizienten ab Wort 88
+            vperm   #$67676767,e14,e14,e4  ; EO[3] viermal in e4
+            pmulh   (a0)+,e4,e5            ; K[88..91] mal e4, obere Woerter
+            paddw   e5,e10,e10             ; Addieren zu Y[2,6,10,14]
+            pmulh   (a0)+,e4,e5            ; K[92..95] mal e4, obere Woerter
+            paddw   e5,e11,e11             ; Addieren zu Y[18,22,26,30]
+
+; DCT   EO[4]   |   Koeffizienten ab Wort 96
+            vperm   #$01010101,e15,e15,e4  ; EO[4] viermal in e4
+            pmulh   (a0)+,e4,e5            ; K[96..99] mal e4, obere Woerter
+            paddw   e5,e10,e10             ; Addieren zu Y[2,6,10,14]
+            pmulh   (a0)+,e4,e5            ; K[100..103] mal e4, obere Woerter
+            paddw   e5,e11,e11             ; Addieren zu Y[18,22,26,30]
+
+; DCT   EO[5]   |   Koeffizienten ab Wort 104
+            vperm   #$23232323,e15,e15,e4  ; EO[5] viermal in e4
+            pmulh   (a0)+,e4,e5            ; K[104..107] mal e4, obere Woerter
+            paddw   e5,e10,e10             ; Addieren zu Y[2,6,10,14]
+            pmulh   (a0)+,e4,e5            ; K[108..111] mal e4, obere Woerter
+            paddw   e5,e11,e11             ; Addieren zu Y[18,22,26,30]
+
+; DCT   EO[6]   |   Koeffizienten ab Wort 112
+            vperm   #$45454545,e15,e15,e4  ; EO[6] viermal in e4
+            pmulh   (a0)+,e4,e5            ; K[112..115] mal e4, obere Woerter
+            paddw   e5,e10,e10             ; Addieren zu Y[2,6,10,14]
+            pmulh   (a0)+,e4,e5            ; K[116..119] mal e4, obere Woerter
+            paddw   e5,e11,e11             ; Addieren zu Y[18,22,26,30]
+
+; DCT   EO[7]   |   Koeffizienten ab Wort 120
+            vperm   #$67676767,e15,e15,e4  ; EO[7] viermal in e4
+            pmulh   (a0)+,e4,e5            ; K[120..123] mal e4, obere Woerter
+            paddw   e5,e10,e10             ; Addieren zu Y[2,6,10,14]
+            pmulh   (a0)+,e4,e5            ; K[124..127] mal e4, obere Woerter
+            paddw   e5,e11,e11             ; Addieren zu Y[18,22,26,30]
+
+; DCT   Differenz[0]   |   Koeffizienten ab Wort 128
+            vperm   #$01010101,e0,e0,e4    ; Differenz[0] viermal in e4
+            pmulh   (a0)+,e4,e12           ; Startwerte fuer Y[1,3,5,7]
+            pmulh   (a0)+,e4,e13           ; Startwerte fuer Y[9,11,13,15]
+            pmulh   (a0)+,e4,e14           ; Startwerte fuer Y[17,19,21,23]
+            pmulh   (a0)+,e4,e15           ; Startwerte fuer Y[25,27,29,31]
+
+; DCT   Differenz[1]   |   Koeffizienten ab Wort 144
+            vperm   #$23232323,e0,e0,e4    ; Differenz[1] viermal in e4
+            pmulh   (a0)+,e4,e5            ; K[144..147] mal e4, obere Woerter
+            paddw   e5,e12,e12             ; Addieren zu Y[1,3,5,7]
+            pmulh   (a0)+,e4,e5            ; K[148..151] mal e4, obere Woerter
+            paddw   e5,e13,e13             ; Addieren zu Y[9,11,13,15]
+            pmulh   (a0)+,e4,e5            ; K[152..155] mal e4, obere Woerter
+            paddw   e5,e14,e14             ; Addieren zu Y[17,19,21,23]
+            pmulh   (a0)+,e4,e5            ; K[156..159] mal e4, obere Woerter
+            paddw   e5,e15,e15             ; Addieren zu Y[25,27,29,31]
+
+; DCT   Differenz[2]   |   Koeffizienten ab Wort 160
+            vperm   #$45454545,e0,e0,e4    ; Differenz[2] viermal in e4
+            pmulh   (a0)+,e4,e5            ; K[160..163] mal e4, obere Woerter
+            paddw   e5,e12,e12             ; Addieren zu Y[1,3,5,7]
+            pmulh   (a0)+,e4,e5            ; K[164..167] mal e4, obere Woerter
+            paddw   e5,e13,e13             ; Addieren zu Y[9,11,13,15]
+            pmulh   (a0)+,e4,e5            ; K[168..171] mal e4, obere Woerter
+            paddw   e5,e14,e14             ; Addieren zu Y[17,19,21,23]
+            pmulh   (a0)+,e4,e5            ; K[172..175] mal e4, obere Woerter
+            paddw   e5,e15,e15             ; Addieren zu Y[25,27,29,31]
+
+; DCT   Differenz[3]   |   Koeffizienten ab Wort 176
+            vperm   #$67676767,e0,e0,e4    ; Differenz[3] viermal in e4
+            pmulh   (a0)+,e4,e5            ; K[176..179] mal e4, obere Woerter
+            paddw   e5,e12,e12             ; Addieren zu Y[1,3,5,7]
+            pmulh   (a0)+,e4,e5            ; K[180..183] mal e4, obere Woerter
+            paddw   e5,e13,e13             ; Addieren zu Y[9,11,13,15]
+            pmulh   (a0)+,e4,e5            ; K[184..187] mal e4, obere Woerter
+            paddw   e5,e14,e14             ; Addieren zu Y[17,19,21,23]
+            pmulh   (a0)+,e4,e5            ; K[188..191] mal e4, obere Woerter
+            paddw   e5,e15,e15             ; Addieren zu Y[25,27,29,31]
+
+; DCT   Differenz[4]   |   Koeffizienten ab Wort 192
+            vperm   #$01010101,e1,e1,e4    ; Differenz[4] viermal in e4
+            pmulh   (a0)+,e4,e5            ; K[192..195] mal e4, obere Woerter
+            paddw   e5,e12,e12             ; Addieren zu Y[1,3,5,7]
+            pmulh   (a0)+,e4,e5            ; K[196..199] mal e4, obere Woerter
+            paddw   e5,e13,e13             ; Addieren zu Y[9,11,13,15]
+            pmulh   (a0)+,e4,e5            ; K[200..203] mal e4, obere Woerter
+            paddw   e5,e14,e14             ; Addieren zu Y[17,19,21,23]
+            pmulh   (a0)+,e4,e5            ; K[204..207] mal e4, obere Woerter
+            paddw   e5,e15,e15             ; Addieren zu Y[25,27,29,31]
+
+; DCT   Differenz[5]   |   Koeffizienten ab Wort 208
+            vperm   #$23232323,e1,e1,e4    ; Differenz[5] viermal in e4
+            pmulh   (a0)+,e4,e5            ; K[208..211] mal e4, obere Woerter
+            paddw   e5,e12,e12             ; Addieren zu Y[1,3,5,7]
+            pmulh   (a0)+,e4,e5            ; K[212..215] mal e4, obere Woerter
+            paddw   e5,e13,e13             ; Addieren zu Y[9,11,13,15]
+            pmulh   (a0)+,e4,e5            ; K[216..219] mal e4, obere Woerter
+            paddw   e5,e14,e14             ; Addieren zu Y[17,19,21,23]
+            pmulh   (a0)+,e4,e5            ; K[220..223] mal e4, obere Woerter
+            paddw   e5,e15,e15             ; Addieren zu Y[25,27,29,31]
+
+; DCT   Differenz[6]   |   Koeffizienten ab Wort 224
+            vperm   #$45454545,e1,e1,e4    ; Differenz[6] viermal in e4
+            pmulh   (a0)+,e4,e5            ; K[224..227] mal e4, obere Woerter
+            paddw   e5,e12,e12             ; Addieren zu Y[1,3,5,7]
+            pmulh   (a0)+,e4,e5            ; K[228..231] mal e4, obere Woerter
+            paddw   e5,e13,e13             ; Addieren zu Y[9,11,13,15]
+            pmulh   (a0)+,e4,e5            ; K[232..235] mal e4, obere Woerter
+            paddw   e5,e14,e14             ; Addieren zu Y[17,19,21,23]
+            pmulh   (a0)+,e4,e5            ; K[236..239] mal e4, obere Woerter
+            paddw   e5,e15,e15             ; Addieren zu Y[25,27,29,31]
+
+; DCT   Differenz[7]   |   Koeffizienten ab Wort 240
+            vperm   #$67676767,e1,e1,e4    ; Differenz[7] viermal in e4
+            pmulh   (a0)+,e4,e5            ; K[240..243] mal e4, obere Woerter
+            paddw   e5,e12,e12             ; Addieren zu Y[1,3,5,7]
+            pmulh   (a0)+,e4,e5            ; K[244..247] mal e4, obere Woerter
+            paddw   e5,e13,e13             ; Addieren zu Y[9,11,13,15]
+            pmulh   (a0)+,e4,e5            ; K[248..251] mal e4, obere Woerter
+            paddw   e5,e14,e14             ; Addieren zu Y[17,19,21,23]
+            pmulh   (a0)+,e4,e5            ; K[252..255] mal e4, obere Woerter
+            paddw   e5,e15,e15             ; Addieren zu Y[25,27,29,31]
+
+; DCT   Differenz[8]   |   Koeffizienten ab Wort 256
+            vperm   #$01010101,e2,e2,e4    ; Differenz[8] viermal in e4
+            pmulh   (a0)+,e4,e5            ; K[256..259] mal e4, obere Woerter
+            paddw   e5,e12,e12             ; Addieren zu Y[1,3,5,7]
+            pmulh   (a0)+,e4,e5            ; K[260..263] mal e4, obere Woerter
+            paddw   e5,e13,e13             ; Addieren zu Y[9,11,13,15]
+            pmulh   (a0)+,e4,e5            ; K[264..267] mal e4, obere Woerter
+            paddw   e5,e14,e14             ; Addieren zu Y[17,19,21,23]
+            pmulh   (a0)+,e4,e5            ; K[268..271] mal e4, obere Woerter
+            paddw   e5,e15,e15             ; Addieren zu Y[25,27,29,31]
+
+; DCT   Differenz[9]   |   Koeffizienten ab Wort 272
+            vperm   #$23232323,e2,e2,e4    ; Differenz[9] viermal in e4
+            pmulh   (a0)+,e4,e5            ; K[272..275] mal e4, obere Woerter
+            paddw   e5,e12,e12             ; Addieren zu Y[1,3,5,7]
+            pmulh   (a0)+,e4,e5            ; K[276..279] mal e4, obere Woerter
+            paddw   e5,e13,e13             ; Addieren zu Y[9,11,13,15]
+            pmulh   (a0)+,e4,e5            ; K[280..283] mal e4, obere Woerter
+            paddw   e5,e14,e14             ; Addieren zu Y[17,19,21,23]
+            pmulh   (a0)+,e4,e5            ; K[284..287] mal e4, obere Woerter
+            paddw   e5,e15,e15             ; Addieren zu Y[25,27,29,31]
+
+; DCT   Differenz[10]   |   Koeffizienten ab Wort 288
+            vperm   #$45454545,e2,e2,e4    ; Differenz[10] viermal in e4
+            pmulh   (a0)+,e4,e5            ; K[288..291] mal e4, obere Woerter
+            paddw   e5,e12,e12             ; Addieren zu Y[1,3,5,7]
+            pmulh   (a0)+,e4,e5            ; K[292..295] mal e4, obere Woerter
+            paddw   e5,e13,e13             ; Addieren zu Y[9,11,13,15]
+            pmulh   (a0)+,e4,e5            ; K[296..299] mal e4, obere Woerter
+            paddw   e5,e14,e14             ; Addieren zu Y[17,19,21,23]
+            pmulh   (a0)+,e4,e5            ; K[300..303] mal e4, obere Woerter
+            paddw   e5,e15,e15             ; Addieren zu Y[25,27,29,31]
+
+; DCT   Differenz[11]   |   Koeffizienten ab Wort 304
+            vperm   #$67676767,e2,e2,e4    ; Differenz[11] viermal in e4
+            pmulh   (a0)+,e4,e5            ; K[304..307] mal e4, obere Woerter
+            paddw   e5,e12,e12             ; Addieren zu Y[1,3,5,7]
+            pmulh   (a0)+,e4,e5            ; K[308..311] mal e4, obere Woerter
+            paddw   e5,e13,e13             ; Addieren zu Y[9,11,13,15]
+            pmulh   (a0)+,e4,e5            ; K[312..315] mal e4, obere Woerter
+            paddw   e5,e14,e14             ; Addieren zu Y[17,19,21,23]
+            pmulh   (a0)+,e4,e5            ; K[316..319] mal e4, obere Woerter
+            paddw   e5,e15,e15             ; Addieren zu Y[25,27,29,31]
+
+; DCT   Differenz[12]   |   Koeffizienten ab Wort 320
+            vperm   #$01010101,e3,e3,e4    ; Differenz[12] viermal in e4
+            pmulh   (a0)+,e4,e5            ; K[320..323] mal e4, obere Woerter
+            paddw   e5,e12,e12             ; Addieren zu Y[1,3,5,7]
+            pmulh   (a0)+,e4,e5            ; K[324..327] mal e4, obere Woerter
+            paddw   e5,e13,e13             ; Addieren zu Y[9,11,13,15]
+            pmulh   (a0)+,e4,e5            ; K[328..331] mal e4, obere Woerter
+            paddw   e5,e14,e14             ; Addieren zu Y[17,19,21,23]
+            pmulh   (a0)+,e4,e5            ; K[332..335] mal e4, obere Woerter
+            paddw   e5,e15,e15             ; Addieren zu Y[25,27,29,31]
+
+; DCT   Differenz[13]   |   Koeffizienten ab Wort 336
+            vperm   #$23232323,e3,e3,e4    ; Differenz[13] viermal in e4
+            pmulh   (a0)+,e4,e5            ; K[336..339] mal e4, obere Woerter
+            paddw   e5,e12,e12             ; Addieren zu Y[1,3,5,7]
+            pmulh   (a0)+,e4,e5            ; K[340..343] mal e4, obere Woerter
+            paddw   e5,e13,e13             ; Addieren zu Y[9,11,13,15]
+            pmulh   (a0)+,e4,e5            ; K[344..347] mal e4, obere Woerter
+            paddw   e5,e14,e14             ; Addieren zu Y[17,19,21,23]
+            pmulh   (a0)+,e4,e5            ; K[348..351] mal e4, obere Woerter
+            paddw   e5,e15,e15             ; Addieren zu Y[25,27,29,31]
+
+; DCT   Differenz[14]   |   Koeffizienten ab Wort 352
+            vperm   #$45454545,e3,e3,e4    ; Differenz[14] viermal in e4
+            pmulh   (a0)+,e4,e5            ; K[352..355] mal e4, obere Woerter
+            paddw   e5,e12,e12             ; Addieren zu Y[1,3,5,7]
+            pmulh   (a0)+,e4,e5            ; K[356..359] mal e4, obere Woerter
+            paddw   e5,e13,e13             ; Addieren zu Y[9,11,13,15]
+            pmulh   (a0)+,e4,e5            ; K[360..363] mal e4, obere Woerter
+            paddw   e5,e14,e14             ; Addieren zu Y[17,19,21,23]
+            pmulh   (a0)+,e4,e5            ; K[364..367] mal e4, obere Woerter
+            paddw   e5,e15,e15             ; Addieren zu Y[25,27,29,31]
+
+; DCT   Differenz[15]   |   Koeffizienten ab Wort 368
+            vperm   #$67676767,e3,e3,e4    ; Differenz[15] viermal in e4
+            pmulh   (a0)+,e4,e5            ; K[368..371] mal e4, obere Woerter
+            paddw   e5,e12,e12             ; Addieren zu Y[1,3,5,7]
+            pmulh   (a0)+,e4,e5            ; K[372..375] mal e4, obere Woerter
+            paddw   e5,e13,e13             ; Addieren zu Y[9,11,13,15]
+            pmulh   (a0)+,e4,e5            ; K[376..379] mal e4, obere Woerter
+            paddw   e5,e14,e14             ; Addieren zu Y[17,19,21,23]
+            pmulh   (a0)+,e4,e5            ; K[380..383] mal e4, obere Woerter
+            paddw   e5,e15,e15             ; Addieren zu Y[25,27,29,31]
+
+; 5   DCT-Ergebnisse im Ring anordnen. R ist relativ zur aktuellen Position.
+            move.l  64(sp),d0
+            add.l   d0,d0                  ; Wortindex in Byteoffset umrechnen
+            movea.l 140(sp),a4             ; Basis des Rings
+            adda.l  d0,a4                  ; R = Anfang des aktuellen 64-Wort-Blocks
+
+; R[0..15] = Y[16..31]. VPERM verschachtelt gerade und ungerade Werte.
+            vperm   #$018923ab,e9,e11,e0
+            vperm   #$45cd67ef,e9,e11,e1
+            vperm   #$018923ab,e0,e14,e2   ; Q0 = R[0..3]
+            vperm   #$45cd67ef,e0,e14,e3   ; Q1 = R[4..7]
+            vperm   #$018923ab,e1,e15,e4   ; Q2 = R[8..11]
+            vperm   #$45cd67ef,e1,e15,e5   ; Q3 = R[12..15]
+            store   e2,(a4)
+            store   e3,8(a4)
+            store   e4,16(a4)
+            store   e5,24(a4)
+
+; R[16] = 0. Die Werte R[15..0] negiert nach R[17..32] spiegeln.
+            clr.w   32(a4)
+            peor    e6,e6,e6
+            psubw   e2,e6,e0
+            psubw   e3,e6,e1
+            vperm   #$67452301,e0,e0,e0
+            vperm   #$67452301,e1,e1,e1
+            store   e0,58(a4)              ; R[29..32]
+            store   e1,50(a4)              ; R[25..28]
+            psubw   e4,e6,e0
+            psubw   e5,e6,e1
+            vperm   #$67452301,e0,e0,e0
+            vperm   #$67452301,e1,e1,e1
+            store   e0,42(a4)              ; R[21..24]
+            store   e1,34(a4)              ; R[17..20]
+
+            vperm   #$018923ab,e8,e10,e0
+
+; R[48+j] und R[48-j] erhalten beide Y[j] fuer j = 0..15.
+            vperm   #$45cd67ef,e8,e10,e1
+            vperm   #$018923ab,e0,e12,e2   ; P0 = R[48..51]
+            vperm   #$45cd67ef,e0,e12,e3   ; P1 = R[52..55]
+            vperm   #$018923ab,e1,e13,e4   ; P2 = R[56..59]
+            vperm   #$45cd67ef,e1,e13,e5   ; P3 = R[60..63]
+            store   e2,96(a4)
+            store   e3,104(a4)
+            store   e4,112(a4)
+            store   e5,120(a4)
+
+            vperm   #$67452301,e2,e2,e2
+            vperm   #$67452301,e3,e3,e3
+            vperm   #$67452301,e4,e4,e4
+            vperm   #$67452301,e5,e5,e5
+            store   e2,90(a4)              ; R[45..48]
+            store   e3,82(a4)              ; R[41..44]
+            store   e4,74(a4)              ; R[37..40]
+            store   e5,66(a4)              ; R[33..36]
+
+; 6   Fensterung. 16 Bloecke zu je 32 Werten ergeben 512 Produkte.
+; V bezeichnet den Ring ab der aktuellen Position, D die Fenstertabelle.
+; Je Block steigt a4 um 64 Byte. a0 beginnt jeweils neu im Ring.
+; Die Vorzeichen wiederholen sich als Plus, Plus, Minus, Minus.
+            movea.l 140(sp),a2             ; Basis des 2048 Byte grossen Rings
+            move.l  64(sp),d3              ; Ringposition in Woertern
+            add.l   d3,d3                  ; Ab jetzt Byteoffset
+            movea.l 148(sp),a4             ; D[0], pro Block 32 Koeffizienten
+            move.l  #$000007FF,d5          ; 2047 fuer Modulo 2048
+
+; Fensterblock 0 / 15   |   V ab Wort 0   |   D[0..31]   |   Startwerte
+            lea     (a2,d3.l),a0           ; a0 = Ringbasis + Byteoffset
+            load    (a0)+,e0               ; V[0..3] laden
+            load    (a0)+,e1               ; V[4..7] laden
+            load    (a0)+,e2               ; V[8..11] laden
+            load    (a0)+,e3               ; V[12..15] laden
+            pmulh   (a4)+,e0,e8            ; D[0..3] mal e0, Startwert
+            pmulh   (a4)+,e1,e9            ; D[4..7] mal e1, Startwert
+            pmulh   (a4)+,e2,e10           ; D[8..11] mal e2, Startwert
+            pmulh   (a4)+,e3,e11           ; D[12..15] mal e3, Startwert
+
+            load    (a0)+,e0               ; V[16..19] laden
+            load    (a0)+,e1               ; V[20..23] laden
+            load    (a0)+,e2               ; V[24..27] laden
+            load    (a0)+,e3               ; V[28..31] laden
+            pmulh   (a4)+,e0,e12           ; D[16..19] mal e0, Startwert
+            pmulh   (a4)+,e1,e13           ; D[20..23] mal e1, Startwert
+            pmulh   (a4)+,e2,e14           ; D[24..27] mal e2, Startwert
+            pmulh   (a4)+,e3,e15           ; D[28..31] mal e3, Startwert
+
+; Fensterblock 1 / 15   |   V ab Wort 96   |   D[32..63]   |   addieren
+            addi.l  #192,d3                ; Ringoffset um 192 Byte erhoehen
+            and.l   d5,d3                  ; Am Ringende zum Anfang springen
+            lea     (a2,d3.l),a0           ; a0 = Ringbasis + Byteoffset
+            load    (a0)+,e0               ; V[96..99] laden
+            load    (a0)+,e1               ; V[100..103] laden
+            load    (a0)+,e2               ; V[104..107] laden
+            load    (a0)+,e3               ; V[108..111] laden
+            pmulh   (a4)+,e0,e4            ; D[32..35] mal e0, oberes Wort
+            pmulh   (a4)+,e1,e5            ; D[36..39] mal e1, oberes Wort
+            pmulh   (a4)+,e2,e6            ; D[40..43] mal e2, oberes Wort
+            pmulh   (a4)+,e3,e7            ; D[44..47] mal e3, oberes Wort
+            paddw   e4,e8,e8               ; Summe[0..3] += e4
+            paddw   e5,e9,e9               ; Summe[4..7] += e5
+            paddw   e6,e10,e10             ; Summe[8..11] += e6
+            paddw   e7,e11,e11             ; Summe[12..15] += e7
+
+            load    (a0)+,e0               ; V[112..115] laden
+            load    (a0)+,e1               ; V[116..119] laden
+            load    (a0)+,e2               ; V[120..123] laden
+            load    (a0)+,e3               ; V[124..127] laden
+            pmulh   (a4)+,e0,e4            ; D[48..51] mal e0, oberes Wort
+            pmulh   (a4)+,e1,e5            ; D[52..55] mal e1, oberes Wort
+            pmulh   (a4)+,e2,e6            ; D[56..59] mal e2, oberes Wort
+            pmulh   (a4)+,e3,e7            ; D[60..63] mal e3, oberes Wort
+            paddw   e4,e12,e12             ; Summe[16..19] += e4
+            paddw   e5,e13,e13             ; Summe[20..23] += e5
+            paddw   e6,e14,e14             ; Summe[24..27] += e6
+            paddw   e7,e15,e15             ; Summe[28..31] += e7
+
+; Fensterblock 2 / 15   |   V ab Wort 128   |   D[64..95]   |   subtrahieren
+            addi.l  #64,d3                 ; Ringoffset um 64 Byte erhoehen
+            and.l   d5,d3                  ; Am Ringende zum Anfang springen
+            lea     (a2,d3.l),a0           ; a0 = Ringbasis + Byteoffset
+            load    (a0)+,e0               ; V[128..131] laden
+            load    (a0)+,e1               ; V[132..135] laden
+            load    (a0)+,e2               ; V[136..139] laden
+            load    (a0)+,e3               ; V[140..143] laden
+            pmulh   (a4)+,e0,e4            ; D[64..67] mal e0, oberes Wort
+            pmulh   (a4)+,e1,e5            ; D[68..71] mal e1, oberes Wort
+            pmulh   (a4)+,e2,e6            ; D[72..75] mal e2, oberes Wort
+            pmulh   (a4)+,e3,e7            ; D[76..79] mal e3, oberes Wort
+            psubw   e4,e8,e8               ; Summe[0..3] -= e4
+            psubw   e5,e9,e9               ; Summe[4..7] -= e5
+            psubw   e6,e10,e10             ; Summe[8..11] -= e6
+            psubw   e7,e11,e11             ; Summe[12..15] -= e7
+
+            load    (a0)+,e0               ; V[144..147] laden
+            load    (a0)+,e1               ; V[148..151] laden
+            load    (a0)+,e2               ; V[152..155] laden
+            load    (a0)+,e3               ; V[156..159] laden
+            pmulh   (a4)+,e0,e4            ; D[80..83] mal e0, oberes Wort
+            pmulh   (a4)+,e1,e5            ; D[84..87] mal e1, oberes Wort
+            pmulh   (a4)+,e2,e6            ; D[88..91] mal e2, oberes Wort
+            pmulh   (a4)+,e3,e7            ; D[92..95] mal e3, oberes Wort
+            psubw   e4,e12,e12             ; Summe[16..19] -= e4
+            psubw   e5,e13,e13             ; Summe[20..23] -= e5
+            psubw   e6,e14,e14             ; Summe[24..27] -= e6
+            psubw   e7,e15,e15             ; Summe[28..31] -= e7
+
+; Fensterblock 3 / 15   |   V ab Wort 224   |   D[96..127]   |   subtrahieren
+            addi.l  #192,d3                ; Ringoffset um 192 Byte erhoehen
+            and.l   d5,d3                  ; Am Ringende zum Anfang springen
+            lea     (a2,d3.l),a0           ; a0 = Ringbasis + Byteoffset
+            load    (a0)+,e0               ; V[224..227] laden
+            load    (a0)+,e1               ; V[228..231] laden
+            load    (a0)+,e2               ; V[232..235] laden
+            load    (a0)+,e3               ; V[236..239] laden
+            pmulh   (a4)+,e0,e4            ; D[96..99] mal e0, oberes Wort
+            pmulh   (a4)+,e1,e5            ; D[100..103] mal e1, oberes Wort
+            pmulh   (a4)+,e2,e6            ; D[104..107] mal e2, oberes Wort
+            pmulh   (a4)+,e3,e7            ; D[108..111] mal e3, oberes Wort
+            psubw   e4,e8,e8               ; Summe[0..3] -= e4
+            psubw   e5,e9,e9               ; Summe[4..7] -= e5
+            psubw   e6,e10,e10             ; Summe[8..11] -= e6
+            psubw   e7,e11,e11             ; Summe[12..15] -= e7
+
+            load    (a0)+,e0               ; V[240..243] laden
+            load    (a0)+,e1               ; V[244..247] laden
+            load    (a0)+,e2               ; V[248..251] laden
+            load    (a0)+,e3               ; V[252..255] laden
+            pmulh   (a4)+,e0,e4            ; D[112..115] mal e0, oberes Wort
+            pmulh   (a4)+,e1,e5            ; D[116..119] mal e1, oberes Wort
+            pmulh   (a4)+,e2,e6            ; D[120..123] mal e2, oberes Wort
+            pmulh   (a4)+,e3,e7            ; D[124..127] mal e3, oberes Wort
+            psubw   e4,e12,e12             ; Summe[16..19] -= e4
+            psubw   e5,e13,e13             ; Summe[20..23] -= e5
+            psubw   e6,e14,e14             ; Summe[24..27] -= e6
+            psubw   e7,e15,e15             ; Summe[28..31] -= e7
+
+; Fensterblock 4 / 15   |   V ab Wort 256   |   D[128..159]   |   addieren
+            addi.l  #64,d3                 ; Ringoffset um 64 Byte erhoehen
+            and.l   d5,d3                  ; Am Ringende zum Anfang springen
+            lea     (a2,d3.l),a0           ; a0 = Ringbasis + Byteoffset
+            load    (a0)+,e0               ; V[256..259] laden
+            load    (a0)+,e1               ; V[260..263] laden
+            load    (a0)+,e2               ; V[264..267] laden
+            load    (a0)+,e3               ; V[268..271] laden
+            pmulh   (a4)+,e0,e4            ; D[128..131] mal e0, oberes Wort
+            pmulh   (a4)+,e1,e5            ; D[132..135] mal e1, oberes Wort
+            pmulh   (a4)+,e2,e6            ; D[136..139] mal e2, oberes Wort
+            pmulh   (a4)+,e3,e7            ; D[140..143] mal e3, oberes Wort
+            paddw   e4,e8,e8               ; Summe[0..3] += e4
+            paddw   e5,e9,e9               ; Summe[4..7] += e5
+            paddw   e6,e10,e10             ; Summe[8..11] += e6
+            paddw   e7,e11,e11             ; Summe[12..15] += e7
+
+            load    (a0)+,e0               ; V[272..275] laden
+            load    (a0)+,e1               ; V[276..279] laden
+            load    (a0)+,e2               ; V[280..283] laden
+            load    (a0)+,e3               ; V[284..287] laden
+            pmulh   (a4)+,e0,e4            ; D[144..147] mal e0, oberes Wort
+            pmulh   (a4)+,e1,e5            ; D[148..151] mal e1, oberes Wort
+            pmulh   (a4)+,e2,e6            ; D[152..155] mal e2, oberes Wort
+            pmulh   (a4)+,e3,e7            ; D[156..159] mal e3, oberes Wort
+            paddw   e4,e12,e12             ; Summe[16..19] += e4
+            paddw   e5,e13,e13             ; Summe[20..23] += e5
+            paddw   e6,e14,e14             ; Summe[24..27] += e6
+            paddw   e7,e15,e15             ; Summe[28..31] += e7
+
+; Fensterblock 5 / 15   |   V ab Wort 352   |   D[160..191]   |   addieren
+            addi.l  #192,d3                ; Ringoffset um 192 Byte erhoehen
+            and.l   d5,d3                  ; Am Ringende zum Anfang springen
+            lea     (a2,d3.l),a0           ; a0 = Ringbasis + Byteoffset
+            load    (a0)+,e0               ; V[352..355] laden
+            load    (a0)+,e1               ; V[356..359] laden
+            load    (a0)+,e2               ; V[360..363] laden
+            load    (a0)+,e3               ; V[364..367] laden
+            pmulh   (a4)+,e0,e4            ; D[160..163] mal e0, oberes Wort
+            pmulh   (a4)+,e1,e5            ; D[164..167] mal e1, oberes Wort
+            pmulh   (a4)+,e2,e6            ; D[168..171] mal e2, oberes Wort
+            pmulh   (a4)+,e3,e7            ; D[172..175] mal e3, oberes Wort
+            paddw   e4,e8,e8               ; Summe[0..3] += e4
+            paddw   e5,e9,e9               ; Summe[4..7] += e5
+            paddw   e6,e10,e10             ; Summe[8..11] += e6
+            paddw   e7,e11,e11             ; Summe[12..15] += e7
+
+            load    (a0)+,e0               ; V[368..371] laden
+            load    (a0)+,e1               ; V[372..375] laden
+            load    (a0)+,e2               ; V[376..379] laden
+            load    (a0)+,e3               ; V[380..383] laden
+            pmulh   (a4)+,e0,e4            ; D[176..179] mal e0, oberes Wort
+            pmulh   (a4)+,e1,e5            ; D[180..183] mal e1, oberes Wort
+            pmulh   (a4)+,e2,e6            ; D[184..187] mal e2, oberes Wort
+            pmulh   (a4)+,e3,e7            ; D[188..191] mal e3, oberes Wort
+            paddw   e4,e12,e12             ; Summe[16..19] += e4
+            paddw   e5,e13,e13             ; Summe[20..23] += e5
+            paddw   e6,e14,e14             ; Summe[24..27] += e6
+            paddw   e7,e15,e15             ; Summe[28..31] += e7
+
+; Fensterblock 6 / 15   |   V ab Wort 384   |   D[192..223]   |   subtrahieren
+            addi.l  #64,d3                 ; Ringoffset um 64 Byte erhoehen
+            and.l   d5,d3                  ; Am Ringende zum Anfang springen
+            lea     (a2,d3.l),a0           ; a0 = Ringbasis + Byteoffset
+            load    (a0)+,e0               ; V[384..387] laden
+            load    (a0)+,e1               ; V[388..391] laden
+            load    (a0)+,e2               ; V[392..395] laden
+            load    (a0)+,e3               ; V[396..399] laden
+            pmulh   (a4)+,e0,e4            ; D[192..195] mal e0, oberes Wort
+            pmulh   (a4)+,e1,e5            ; D[196..199] mal e1, oberes Wort
+            pmulh   (a4)+,e2,e6            ; D[200..203] mal e2, oberes Wort
+            pmulh   (a4)+,e3,e7            ; D[204..207] mal e3, oberes Wort
+            psubw   e4,e8,e8               ; Summe[0..3] -= e4
+            psubw   e5,e9,e9               ; Summe[4..7] -= e5
+            psubw   e6,e10,e10             ; Summe[8..11] -= e6
+            psubw   e7,e11,e11             ; Summe[12..15] -= e7
+
+            load    (a0)+,e0               ; V[400..403] laden
+            load    (a0)+,e1               ; V[404..407] laden
+            load    (a0)+,e2               ; V[408..411] laden
+            load    (a0)+,e3               ; V[412..415] laden
+            pmulh   (a4)+,e0,e4            ; D[208..211] mal e0, oberes Wort
+            pmulh   (a4)+,e1,e5            ; D[212..215] mal e1, oberes Wort
+            pmulh   (a4)+,e2,e6            ; D[216..219] mal e2, oberes Wort
+            pmulh   (a4)+,e3,e7            ; D[220..223] mal e3, oberes Wort
+            psubw   e4,e12,e12             ; Summe[16..19] -= e4
+            psubw   e5,e13,e13             ; Summe[20..23] -= e5
+            psubw   e6,e14,e14             ; Summe[24..27] -= e6
+            psubw   e7,e15,e15             ; Summe[28..31] -= e7
+
+; Fensterblock 7 / 15   |   V ab Wort 480   |   D[224..255]   |   subtrahieren
+            addi.l  #192,d3                ; Ringoffset um 192 Byte erhoehen
+            and.l   d5,d3                  ; Am Ringende zum Anfang springen
+            lea     (a2,d3.l),a0           ; a0 = Ringbasis + Byteoffset
+            load    (a0)+,e0               ; V[480..483] laden
+            load    (a0)+,e1               ; V[484..487] laden
+            load    (a0)+,e2               ; V[488..491] laden
+            load    (a0)+,e3               ; V[492..495] laden
+            pmulh   (a4)+,e0,e4            ; D[224..227] mal e0, oberes Wort
+            pmulh   (a4)+,e1,e5            ; D[228..231] mal e1, oberes Wort
+            pmulh   (a4)+,e2,e6            ; D[232..235] mal e2, oberes Wort
+            pmulh   (a4)+,e3,e7            ; D[236..239] mal e3, oberes Wort
+            psubw   e4,e8,e8               ; Summe[0..3] -= e4
+            psubw   e5,e9,e9               ; Summe[4..7] -= e5
+            psubw   e6,e10,e10             ; Summe[8..11] -= e6
+            psubw   e7,e11,e11             ; Summe[12..15] -= e7
+
+            load    (a0)+,e0               ; V[496..499] laden
+            load    (a0)+,e1               ; V[500..503] laden
+            load    (a0)+,e2               ; V[504..507] laden
+            load    (a0)+,e3               ; V[508..511] laden
+            pmulh   (a4)+,e0,e4            ; D[240..243] mal e0, oberes Wort
+            pmulh   (a4)+,e1,e5            ; D[244..247] mal e1, oberes Wort
+            pmulh   (a4)+,e2,e6            ; D[248..251] mal e2, oberes Wort
+            pmulh   (a4)+,e3,e7            ; D[252..255] mal e3, oberes Wort
+            psubw   e4,e12,e12             ; Summe[16..19] -= e4
+            psubw   e5,e13,e13             ; Summe[20..23] -= e5
+            psubw   e6,e14,e14             ; Summe[24..27] -= e6
+            psubw   e7,e15,e15             ; Summe[28..31] -= e7
+
+; Fensterblock 8 / 15   |   V ab Wort 512   |   D[256..287]   |   addieren
+            addi.l  #64,d3                 ; Ringoffset um 64 Byte erhoehen
+            and.l   d5,d3                  ; Am Ringende zum Anfang springen
+            lea     (a2,d3.l),a0           ; a0 = Ringbasis + Byteoffset
+            load    (a0)+,e0               ; V[512..515] laden
+            load    (a0)+,e1               ; V[516..519] laden
+            load    (a0)+,e2               ; V[520..523] laden
+            load    (a0)+,e3               ; V[524..527] laden
+            pmulh   (a4)+,e0,e4            ; D[256..259] mal e0, oberes Wort
+            pmulh   (a4)+,e1,e5            ; D[260..263] mal e1, oberes Wort
+            pmulh   (a4)+,e2,e6            ; D[264..267] mal e2, oberes Wort
+            pmulh   (a4)+,e3,e7            ; D[268..271] mal e3, oberes Wort
+            paddw   e4,e8,e8               ; Summe[0..3] += e4
+            paddw   e5,e9,e9               ; Summe[4..7] += e5
+            paddw   e6,e10,e10             ; Summe[8..11] += e6
+            paddw   e7,e11,e11             ; Summe[12..15] += e7
+
+            load    (a0)+,e0               ; V[528..531] laden
+            load    (a0)+,e1               ; V[532..535] laden
+            load    (a0)+,e2               ; V[536..539] laden
+            load    (a0)+,e3               ; V[540..543] laden
+            pmulh   (a4)+,e0,e4            ; D[272..275] mal e0, oberes Wort
+            pmulh   (a4)+,e1,e5            ; D[276..279] mal e1, oberes Wort
+            pmulh   (a4)+,e2,e6            ; D[280..283] mal e2, oberes Wort
+            pmulh   (a4)+,e3,e7            ; D[284..287] mal e3, oberes Wort
+            paddw   e4,e12,e12             ; Summe[16..19] += e4
+            paddw   e5,e13,e13             ; Summe[20..23] += e5
+            paddw   e6,e14,e14             ; Summe[24..27] += e6
+            paddw   e7,e15,e15             ; Summe[28..31] += e7
+
+; Fensterblock 9 / 15   |   V ab Wort 608   |   D[288..319]   |   addieren
+            addi.l  #192,d3                ; Ringoffset um 192 Byte erhoehen
+            and.l   d5,d3                  ; Am Ringende zum Anfang springen
+            lea     (a2,d3.l),a0           ; a0 = Ringbasis + Byteoffset
+            load    (a0)+,e0               ; V[608..611] laden
+            load    (a0)+,e1               ; V[612..615] laden
+            load    (a0)+,e2               ; V[616..619] laden
+            load    (a0)+,e3               ; V[620..623] laden
+            pmulh   (a4)+,e0,e4            ; D[288..291] mal e0, oberes Wort
+            pmulh   (a4)+,e1,e5            ; D[292..295] mal e1, oberes Wort
+            pmulh   (a4)+,e2,e6            ; D[296..299] mal e2, oberes Wort
+            pmulh   (a4)+,e3,e7            ; D[300..303] mal e3, oberes Wort
+            paddw   e4,e8,e8               ; Summe[0..3] += e4
+            paddw   e5,e9,e9               ; Summe[4..7] += e5
+            paddw   e6,e10,e10             ; Summe[8..11] += e6
+            paddw   e7,e11,e11             ; Summe[12..15] += e7
+
+            load    (a0)+,e0               ; V[624..627] laden
+            load    (a0)+,e1               ; V[628..631] laden
+            load    (a0)+,e2               ; V[632..635] laden
+            load    (a0)+,e3               ; V[636..639] laden
+            pmulh   (a4)+,e0,e4            ; D[304..307] mal e0, oberes Wort
+            pmulh   (a4)+,e1,e5            ; D[308..311] mal e1, oberes Wort
+            pmulh   (a4)+,e2,e6            ; D[312..315] mal e2, oberes Wort
+            pmulh   (a4)+,e3,e7            ; D[316..319] mal e3, oberes Wort
+            paddw   e4,e12,e12             ; Summe[16..19] += e4
+            paddw   e5,e13,e13             ; Summe[20..23] += e5
+            paddw   e6,e14,e14             ; Summe[24..27] += e6
+            paddw   e7,e15,e15             ; Summe[28..31] += e7
+
+; Fensterblock 10 / 15   |   V ab Wort 640   |   D[320..351]   |   subtrahieren
+            addi.l  #64,d3                 ; Ringoffset um 64 Byte erhoehen
+            and.l   d5,d3                  ; Am Ringende zum Anfang springen
+            lea     (a2,d3.l),a0           ; a0 = Ringbasis + Byteoffset
+            load    (a0)+,e0               ; V[640..643] laden
+            load    (a0)+,e1               ; V[644..647] laden
+            load    (a0)+,e2               ; V[648..651] laden
+            load    (a0)+,e3               ; V[652..655] laden
+            pmulh   (a4)+,e0,e4            ; D[320..323] mal e0, oberes Wort
+            pmulh   (a4)+,e1,e5            ; D[324..327] mal e1, oberes Wort
+            pmulh   (a4)+,e2,e6            ; D[328..331] mal e2, oberes Wort
+            pmulh   (a4)+,e3,e7            ; D[332..335] mal e3, oberes Wort
+            psubw   e4,e8,e8               ; Summe[0..3] -= e4
+            psubw   e5,e9,e9               ; Summe[4..7] -= e5
+            psubw   e6,e10,e10             ; Summe[8..11] -= e6
+            psubw   e7,e11,e11             ; Summe[12..15] -= e7
+
+            load    (a0)+,e0               ; V[656..659] laden
+            load    (a0)+,e1               ; V[660..663] laden
+            load    (a0)+,e2               ; V[664..667] laden
+            load    (a0)+,e3               ; V[668..671] laden
+            pmulh   (a4)+,e0,e4            ; D[336..339] mal e0, oberes Wort
+            pmulh   (a4)+,e1,e5            ; D[340..343] mal e1, oberes Wort
+            pmulh   (a4)+,e2,e6            ; D[344..347] mal e2, oberes Wort
+            pmulh   (a4)+,e3,e7            ; D[348..351] mal e3, oberes Wort
+            psubw   e4,e12,e12             ; Summe[16..19] -= e4
+            psubw   e5,e13,e13             ; Summe[20..23] -= e5
+            psubw   e6,e14,e14             ; Summe[24..27] -= e6
+            psubw   e7,e15,e15             ; Summe[28..31] -= e7
+
+; Fensterblock 11 / 15   |   V ab Wort 736   |   D[352..383]   |   subtrahieren
+            addi.l  #192,d3                ; Ringoffset um 192 Byte erhoehen
+            and.l   d5,d3                  ; Am Ringende zum Anfang springen
+            lea     (a2,d3.l),a0           ; a0 = Ringbasis + Byteoffset
+            load    (a0)+,e0               ; V[736..739] laden
+            load    (a0)+,e1               ; V[740..743] laden
+            load    (a0)+,e2               ; V[744..747] laden
+            load    (a0)+,e3               ; V[748..751] laden
+            pmulh   (a4)+,e0,e4            ; D[352..355] mal e0, oberes Wort
+            pmulh   (a4)+,e1,e5            ; D[356..359] mal e1, oberes Wort
+            pmulh   (a4)+,e2,e6            ; D[360..363] mal e2, oberes Wort
+            pmulh   (a4)+,e3,e7            ; D[364..367] mal e3, oberes Wort
+            psubw   e4,e8,e8               ; Summe[0..3] -= e4
+            psubw   e5,e9,e9               ; Summe[4..7] -= e5
+            psubw   e6,e10,e10             ; Summe[8..11] -= e6
+            psubw   e7,e11,e11             ; Summe[12..15] -= e7
+
+            load    (a0)+,e0               ; V[752..755] laden
+            load    (a0)+,e1               ; V[756..759] laden
+            load    (a0)+,e2               ; V[760..763] laden
+            load    (a0)+,e3               ; V[764..767] laden
+            pmulh   (a4)+,e0,e4            ; D[368..371] mal e0, oberes Wort
+            pmulh   (a4)+,e1,e5            ; D[372..375] mal e1, oberes Wort
+            pmulh   (a4)+,e2,e6            ; D[376..379] mal e2, oberes Wort
+            pmulh   (a4)+,e3,e7            ; D[380..383] mal e3, oberes Wort
+            psubw   e4,e12,e12             ; Summe[16..19] -= e4
+            psubw   e5,e13,e13             ; Summe[20..23] -= e5
+            psubw   e6,e14,e14             ; Summe[24..27] -= e6
+            psubw   e7,e15,e15             ; Summe[28..31] -= e7
+
+; Fensterblock 12 / 15   |   V ab Wort 768   |   D[384..415]   |   addieren
+            addi.l  #64,d3                 ; Ringoffset um 64 Byte erhoehen
+            and.l   d5,d3                  ; Am Ringende zum Anfang springen
+            lea     (a2,d3.l),a0           ; a0 = Ringbasis + Byteoffset
+            load    (a0)+,e0               ; V[768..771] laden
+            load    (a0)+,e1               ; V[772..775] laden
+            load    (a0)+,e2               ; V[776..779] laden
+            load    (a0)+,e3               ; V[780..783] laden
+            pmulh   (a4)+,e0,e4            ; D[384..387] mal e0, oberes Wort
+            pmulh   (a4)+,e1,e5            ; D[388..391] mal e1, oberes Wort
+            pmulh   (a4)+,e2,e6            ; D[392..395] mal e2, oberes Wort
+            pmulh   (a4)+,e3,e7            ; D[396..399] mal e3, oberes Wort
+            paddw   e4,e8,e8               ; Summe[0..3] += e4
+            paddw   e5,e9,e9               ; Summe[4..7] += e5
+            paddw   e6,e10,e10             ; Summe[8..11] += e6
+            paddw   e7,e11,e11             ; Summe[12..15] += e7
+
+            load    (a0)+,e0               ; V[784..787] laden
+            load    (a0)+,e1               ; V[788..791] laden
+            load    (a0)+,e2               ; V[792..795] laden
+            load    (a0)+,e3               ; V[796..799] laden
+            pmulh   (a4)+,e0,e4            ; D[400..403] mal e0, oberes Wort
+            pmulh   (a4)+,e1,e5            ; D[404..407] mal e1, oberes Wort
+            pmulh   (a4)+,e2,e6            ; D[408..411] mal e2, oberes Wort
+            pmulh   (a4)+,e3,e7            ; D[412..415] mal e3, oberes Wort
+            paddw   e4,e12,e12             ; Summe[16..19] += e4
+            paddw   e5,e13,e13             ; Summe[20..23] += e5
+            paddw   e6,e14,e14             ; Summe[24..27] += e6
+            paddw   e7,e15,e15             ; Summe[28..31] += e7
+
+; Fensterblock 13 / 15   |   V ab Wort 864   |   D[416..447]   |   addieren
+            addi.l  #192,d3                ; Ringoffset um 192 Byte erhoehen
+            and.l   d5,d3                  ; Am Ringende zum Anfang springen
+            lea     (a2,d3.l),a0           ; a0 = Ringbasis + Byteoffset
+            load    (a0)+,e0               ; V[864..867] laden
+            load    (a0)+,e1               ; V[868..871] laden
+            load    (a0)+,e2               ; V[872..875] laden
+            load    (a0)+,e3               ; V[876..879] laden
+            pmulh   (a4)+,e0,e4            ; D[416..419] mal e0, oberes Wort
+            pmulh   (a4)+,e1,e5            ; D[420..423] mal e1, oberes Wort
+            pmulh   (a4)+,e2,e6            ; D[424..427] mal e2, oberes Wort
+            pmulh   (a4)+,e3,e7            ; D[428..431] mal e3, oberes Wort
+            paddw   e4,e8,e8               ; Summe[0..3] += e4
+            paddw   e5,e9,e9               ; Summe[4..7] += e5
+            paddw   e6,e10,e10             ; Summe[8..11] += e6
+            paddw   e7,e11,e11             ; Summe[12..15] += e7
+
+            load    (a0)+,e0               ; V[880..883] laden
+            load    (a0)+,e1               ; V[884..887] laden
+            load    (a0)+,e2               ; V[888..891] laden
+            load    (a0)+,e3               ; V[892..895] laden
+            pmulh   (a4)+,e0,e4            ; D[432..435] mal e0, oberes Wort
+            pmulh   (a4)+,e1,e5            ; D[436..439] mal e1, oberes Wort
+            pmulh   (a4)+,e2,e6            ; D[440..443] mal e2, oberes Wort
+            pmulh   (a4)+,e3,e7            ; D[444..447] mal e3, oberes Wort
+            paddw   e4,e12,e12             ; Summe[16..19] += e4
+            paddw   e5,e13,e13             ; Summe[20..23] += e5
+            paddw   e6,e14,e14             ; Summe[24..27] += e6
+            paddw   e7,e15,e15             ; Summe[28..31] += e7
+
+; Fensterblock 14 / 15   |   V ab Wort 896   |   D[448..479]   |   subtrahieren
+            addi.l  #64,d3                 ; Ringoffset um 64 Byte erhoehen
+            and.l   d5,d3                  ; Am Ringende zum Anfang springen
+            lea     (a2,d3.l),a0           ; a0 = Ringbasis + Byteoffset
+            load    (a0)+,e0               ; V[896..899] laden
+            load    (a0)+,e1               ; V[900..903] laden
+            load    (a0)+,e2               ; V[904..907] laden
+            load    (a0)+,e3               ; V[908..911] laden
+            pmulh   (a4)+,e0,e4            ; D[448..451] mal e0, oberes Wort
+            pmulh   (a4)+,e1,e5            ; D[452..455] mal e1, oberes Wort
+            pmulh   (a4)+,e2,e6            ; D[456..459] mal e2, oberes Wort
+            pmulh   (a4)+,e3,e7            ; D[460..463] mal e3, oberes Wort
+            psubw   e4,e8,e8               ; Summe[0..3] -= e4
+            psubw   e5,e9,e9               ; Summe[4..7] -= e5
+            psubw   e6,e10,e10             ; Summe[8..11] -= e6
+            psubw   e7,e11,e11             ; Summe[12..15] -= e7
+
+            load    (a0)+,e0               ; V[912..915] laden
+            load    (a0)+,e1               ; V[916..919] laden
+            load    (a0)+,e2               ; V[920..923] laden
+            load    (a0)+,e3               ; V[924..927] laden
+            pmulh   (a4)+,e0,e4            ; D[464..467] mal e0, oberes Wort
+            pmulh   (a4)+,e1,e5            ; D[468..471] mal e1, oberes Wort
+            pmulh   (a4)+,e2,e6            ; D[472..475] mal e2, oberes Wort
+            pmulh   (a4)+,e3,e7            ; D[476..479] mal e3, oberes Wort
+            psubw   e4,e12,e12             ; Summe[16..19] -= e4
+            psubw   e5,e13,e13             ; Summe[20..23] -= e5
+            psubw   e6,e14,e14             ; Summe[24..27] -= e6
+            psubw   e7,e15,e15             ; Summe[28..31] -= e7
+
+; Fensterblock 15 / 15   |   V ab Wort 992   |   D[480..511]   |   subtrahieren
+            addi.l  #192,d3                ; Ringoffset um 192 Byte erhoehen
+            and.l   d5,d3                  ; Am Ringende zum Anfang springen
+            lea     (a2,d3.l),a0           ; a0 = Ringbasis + Byteoffset
+            load    (a0)+,e0               ; V[992..995] laden
+            load    (a0)+,e1               ; V[996..999] laden
+            load    (a0)+,e2               ; V[1000..1003] laden
+            load    (a0)+,e3               ; V[1004..1007] laden
+            pmulh   (a4)+,e0,e4            ; D[480..483] mal e0, oberes Wort
+            pmulh   (a4)+,e1,e5            ; D[484..487] mal e1, oberes Wort
+            pmulh   (a4)+,e2,e6            ; D[488..491] mal e2, oberes Wort
+            pmulh   (a4)+,e3,e7            ; D[492..495] mal e3, oberes Wort
+            psubw   e4,e8,e8               ; Summe[0..3] -= e4
+            psubw   e5,e9,e9               ; Summe[4..7] -= e5
+            psubw   e6,e10,e10             ; Summe[8..11] -= e6
+            psubw   e7,e11,e11             ; Summe[12..15] -= e7
+
+            load    (a0)+,e0               ; V[1008..1011] laden
+            load    (a0)+,e1               ; V[1012..1015] laden
+            load    (a0)+,e2               ; V[1016..1019] laden
+            load    (a0)+,e3               ; V[1020..1023] laden
+            pmulh   (a4)+,e0,e4            ; D[496..499] mal e0, oberes Wort
+            pmulh   (a4)+,e1,e5            ; D[500..503] mal e1, oberes Wort
+            pmulh   (a4)+,e2,e6            ; D[504..507] mal e2, oberes Wort
+            pmulh   (a4)+,e3,e7            ; D[508..511] mal e3, oberes Wort
+            psubw   e4,e12,e12             ; Summe[16..19] -= e4
+            psubw   e5,e13,e13             ; Summe[20..23] -= e5
+            psubw   e6,e14,e14             ; Summe[24..27] -= e6
+            psubw   e7,e15,e15             ; Summe[28..31] -= e7
+
+; 7   PCM ausgeben. Die Library schreibt jeden Kanal in einen eigenen Puffer.
+            movea.l a6,a0                  ; Schreibadresse dieses Blocks
+            adda.l  80(sp),a6              ; Naechsten PCM-Block vorbereiten
+            lea     64(a5),a5              ; Naechste 32 Eingabewerte
+            move.l  84(sp),d6              ; Abstand zweier Ausgabewerte in Byte
+            cmpi.l  #2,d6                  ; 2 Byte bedeutet direkt aufeinanderfolgende Werte
+            bne.w   .fa_out_strided        ; Sonst einzeln mit Abstand schreiben
+
+; 7a  Zusammenhaengende Ausgabe. Vor der Multiplikation auf -512..511 begrenzen.
+; Nach dem Skalieren reicht dieser Pfad von -32768 bis +32704.
+.fa_out_mono:
+            lea     .fa_clamp_consts(pc),a1
+            load    (a1)+,e1               ; Obergrenze +511
+            load    (a1)+,e2               ; Untergrenze -512
+            load    (a1),e3                ; Faktor 64 je Spur
+
+            pminsw  e1,e8,e8
+            pminsw  e1,e9,e9
+            pminsw  e1,e10,e10
+            pminsw  e1,e11,e11
+            pminsw  e1,e12,e12
+            pminsw  e1,e13,e13
+            pminsw  e1,e14,e14
+            pminsw  e1,e15,e15
+
+            pmaxsw  e2,e8,e8
+            pmaxsw  e2,e9,e9
+            pmaxsw  e2,e10,e10
+            pmaxsw  e2,e11,e11
+            pmaxsw  e2,e12,e12
+            pmaxsw  e2,e13,e13
+            pmaxsw  e2,e14,e14
+            pmaxsw  e2,e15,e15
+
+            dc.w    $fecb,$001b            ; mullw e3,e8,e8   (mal 64)
+            dc.w    $fecb,$111b            ; mullw e3,e9,e9   (mal 64)
+            dc.w    $fecb,$221b            ; mullw e3,e10,e10   (mal 64)
+            dc.w    $fecb,$331b            ; mullw e3,e11,e11   (mal 64)
+            dc.w    $fecb,$441b            ; mullw e3,e12,e12   (mal 64)
+            dc.w    $fecb,$551b            ; mullw e3,e13,e13   (mal 64)
+            dc.w    $fecb,$661b            ; mullw e3,e14,e14   (mal 64)
+            dc.w    $fecb,$771b            ; mullw e3,e15,e15   (mal 64)
+
+            store   e8,(a0)+               ; PCM[0..3] schreiben
+            store   e9,(a0)+               ; PCM[4..7] schreiben
+            store   e10,(a0)+              ; PCM[8..11] schreiben
+            store   e11,(a0)+              ; PCM[12..15] schreiben
+            store   e12,(a0)+              ; PCM[16..19] schreiben
+            store   e13,(a0)+              ; PCM[20..23] schreiben
+            store   e14,(a0)+              ; PCM[24..27] schreiben
+            store   e15,(a0)+              ; PCM[28..31] schreiben
+            bra.w   .fa_next_t
+
+; 7b  Ausgabe mit Abstand. Den Block auf dem Stack zwischenspeichern.
+; Hier wird erst skaliert und dann auf -32768..32767 begrenzt.
+.fa_out_strided:
+            move.l  d7,76(sp)
+            move.l  a5,68(sp)
+            move.l  a6,72(sp)
+            lea     0(sp),a1
+            store   e8,(a1)+
+            store   e9,(a1)+
+            store   e10,(a1)+
+            store   e11,(a1)+
+            store   e12,(a1)+
+            store   e13,(a1)+
+            store   e14,(a1)+
+            store   e15,(a1)+
+            lea     0(sp),a1
+            move.l  #32767,d7
+            movea.l #-32768,a5
+            moveq   #7,d1                  ; Acht Gruppen mit je vier Werten
+
+; Vier einzelne PCM-Werte skalieren, begrenzen und mit Schritt d6 speichern.
+.fa_out:
+            move.w  (a1)+,d0
+            ext.l   d0                     ; Vorzeichen auf 32 Bit erweitern
+            asl.l   #6,d0                  ; Mit 64 multiplizieren
+            cmp.l   d7,d0
+            ble.s   .faoh0                 ; Obergrenze eingehalten
+            move.l  d7,d0
+.faoh0:     cmp.l   a5,d0
+            bge.s   .faol0                 ; Untergrenze eingehalten
+            move.l  a5,d0
+.faol0:     move.w  d0,(a0)
+            adda.l  d6,a0                  ; Zum naechsten Wert dieses Kanals
+            move.w  (a1)+,d0
+            ext.l   d0                     ; Vorzeichen auf 32 Bit erweitern
+            asl.l   #6,d0                  ; Mit 64 multiplizieren
+            cmp.l   d7,d0
+            ble.s   .faoh1                 ; Obergrenze eingehalten
+            move.l  d7,d0
+.faoh1:     cmp.l   a5,d0
+            bge.s   .faol1                 ; Untergrenze eingehalten
+            move.l  a5,d0
+.faol1:     move.w  d0,(a0)
+            adda.l  d6,a0                  ; Zum naechsten Wert dieses Kanals
+            move.w  (a1)+,d0
+            ext.l   d0                     ; Vorzeichen auf 32 Bit erweitern
+            asl.l   #6,d0                  ; Mit 64 multiplizieren
+            cmp.l   d7,d0
+            ble.s   .faoh2                 ; Obergrenze eingehalten
+            move.l  d7,d0
+.faoh2:     cmp.l   a5,d0
+            bge.s   .faol2                 ; Untergrenze eingehalten
+            move.l  a5,d0
+.faol2:     move.w  d0,(a0)
+            adda.l  d6,a0                  ; Zum naechsten Wert dieses Kanals
+            move.w  (a1)+,d0
+            ext.l   d0                     ; Vorzeichen auf 32 Bit erweitern
+            asl.l   #6,d0                  ; Mit 64 multiplizieren
+            cmp.l   d7,d0
+            ble.s   .faoh3                 ; Obergrenze eingehalten
+            move.l  d7,d0
+.faoh3:     cmp.l   a5,d0
+            bge.s   .faol3                 ; Untergrenze eingehalten
+            move.l  a5,d0
+.faol3:     move.w  d0,(a0)
+            adda.l  d6,a0                  ; Zum naechsten Wert dieses Kanals
+            dbra.l  d1,.fa_out
+            move.l  76(sp),d7
+            movea.l 68(sp),a5
+            movea.l 72(sp),a6
+
+; 8   Schleifenende und Rueckkehr
+.fa_next_t:
+            dbra.l  d7,.fa18_loop          ; Weitere Zeitschritte bis alle 576 Werte vorliegen
+
+            movea.l 144(sp),a0             ; Adresse der Ringposition zurueckholen
+            move.l  64(sp),(a0)            ; Endposition fuer den naechsten Aufruf sichern
+
+            adda.w  #88,sp                 ; Lokalen Speicher freigeben
+            movem.l (sp)+,d2-d7/a2-a6      ; Register des Aufrufers wiederherstellen
+            rts
+
+            cnop    0,8
+.fa_clamp_consts:
+            dc.w    511,511,511,511
+            dc.w    -512,-512,-512,-512
+            dc.w    64,64,64,64
+            end
