@@ -15,6 +15,7 @@
 #define CHUNK_FRAMES 16
 #define CHUNK_SAMPLES (1152 * CHUNK_FRAMES)
 #define CHUNK_BYTES (CHUNK_SAMPLES * 4)
+#define ARNE_VOLUME 0x8080 /* left 128, right 128 */
 
 static int16_t *pcm_buf[2] = {NULL, NULL};
 static void *raw_pcm_buf[2] = {NULL, NULL};
@@ -50,8 +51,8 @@ static void queue_dma_buffer(int buf_idx)
 
     if (!dma_started) {
         uint16_t per = (uint16_t)(3546895 / audio_sample_rate);
-        *((volatile uint16_t *)(base + 0x08)) = 0xFFFF; /* Vol */
-        *((volatile uint16_t *)(base + 0x0A)) = 0x0004; /* 16-bit Stereo Interleaved */
+        *((volatile uint16_t *)(base + 0x08)) = ARNE_VOLUME;
+        *((volatile uint16_t *)(base + 0x0A)) = 0x0005; /* 16-bit stereo, looping */
         *((volatile uint16_t *)(base + 0x0C)) = per;
 
         CacheClearE(dummy_buf, sizeof(dummy_buf), CACRF_ClearD);

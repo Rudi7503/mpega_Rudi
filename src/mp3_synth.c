@@ -655,18 +655,12 @@ void mp3_synthesize_granule_bt_q18_ctx(MP3SynthState *st, int ch, const int32_t 
     mp3_filterbank_18_ammx(time_samples_q11, st->V_delay[ch], &st->V_pos[ch], D_q14, pcm_ch_out, 1, dct32_ammx_q15);
 }
 
-void mp3_synth_filterbank_18_ctx(MP3SynthState *st, int ch, int32_t time_samples_q16[18][32],
+void mp3_synth_filterbank_18_ctx(MP3SynthState *st, int ch, int16_t samples_q12[18][32],
                                  int16_t *pcm_ch_out) {
     if (!tables_initialized) {
         init_synthesis_tables();
     }
-    int16_t ts_q11[18][32] __attribute__((aligned(8)));
-    const int32_t *src = &time_samples_q16[0][0];
-    int16_t *dst = &ts_q11[0][0];
-    for (int i = 0; i < 18 * 32; i++) {
-        dst[i] = (int16_t)(src[i] >> 4);
-    }
-    mp3_filterbank_18_ammx(ts_q11, st->V_delay[ch], &st->V_pos[ch], D_q14, pcm_ch_out, 1, dct32_ammx_q15);
+    mp3_filterbank_18_ammx(samples_q12, st->V_delay[ch], &st->V_pos[ch], D_q14, pcm_ch_out, 1, dct32_ammx_q15);
 }
 #endif
 

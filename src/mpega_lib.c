@@ -22,7 +22,9 @@
 
 #define LIB_VERSION  2
 #define LIB_REVISION 4
+#ifndef LIB_NAME
 #define LIB_NAME     "mpega.library"
+#endif
 #define LIB_ID       "mpega 2.4 (14.12.26) [68080 MAC+AMMX]\r\n"
 
 struct PrivateBase {
@@ -60,7 +62,7 @@ typedef struct {
     uint8_t       frame_buf[2048];
     uint8_t       reservoir[8192 + 8];
     int           res_len;
-    int           scalefac_l[2][23];
+    MP3SideInfo   side_info;
     int32_t       is_samples[576];
     int32_t       xr_q18[2][576];
     MP3SynthState synth;
@@ -145,6 +147,7 @@ struct Library *LibInit(REG(d0, struct PrivateBase *pb), REG(a0, BPTR seglist), 
         pb->pv_Lib.lib_Revision = LIB_REVISION;
         pb->pv_SegList = seglist;
         mp3_synth_init_tables_public();
+        mp2_init_triplets();
         return &pb->pv_Lib;
     }
     LibCleanup();
@@ -421,13 +424,13 @@ LONG LIB_MPEGA_decode_frame(REG(a6, struct PrivateBase *pb), REG(a0, MPEGA_STREA
 
     int hdr_off = 4 + (hdr.error_protection == 0 ? 2 : 0);
     BitStream bs;
-    MP3SideInfo side_info;
+    MP3SideInfo *side_info = &ist->side_info;
     bs_init(&bs, fptr + hdr_off, hdr.frame_size - hdr_off);
-    mp3_parse_side_info(&bs, &hdr, &side_info);
+    mp3_parse_side_info(&bs, &hdr, side_info);
 
     int main_len = hdr.frame_size - hdr_off - hdr.side_info_size;
     const uint8_t *main_ptr = fptr + hdr_off + hdr.side_info_size;
-    int mdb = side_info.main_data_begin;
+    int mdb = side_info->main_data_begin;
     BitReader br;
 
     if (main_len < 0) main_len = 0;
@@ -459,43 +462,21 @@ LONG LIB_MPEGA_decode_frame(REG(a6, struct PrivateBase *pb), REG(a0, MPEGA_STREA
     for (int gr = 0; gr < 2; gr++) {
         int nz_end_ch[2] = {576, 576};
         for (int ch = 0; ch < hdr.channels; ch++) {
-            MP3GranuleSideInfo *gsi = &side_info.granule[gr][ch];
-            GranuleInfo gi;
-            gi.part2_3_length        = gsi->part2_3_length;
-            gi.big_values            = gsi->big_values;
-            gi.global_gain           = gsi->global_gain;
-            gi.scalefac_compress     = gsi->scalefac_compress;
-            gi.window_switching_flag = gsi->window_switching_flag;
-            gi.block_type            = gsi->block_type;
-            gi.mixed_block_flag      = gsi->mixed_block_flag;
-            gi.table_select[0]       = gsi->table_select[0];
-            gi.table_select[1]       = gsi->table_select[1];
-            gi.table_select[2]       = gsi->table_select[2];
-            gi.subblock_gain[0]      = gsi->subblock_gain[0];
-            gi.subblock_gain[1]      = gsi->subblock_gain[1];
-            gi.subblock_gain[2]      = gsi->subblock_gain[2];
-            gi.region0_count         = gsi->region0_count;
-            gi.region1_count         = gsi->region1_count;
-            gi.preflag               = gsi->preflag;
-            gi.scalefac_scale        = gsi->scalefac_scale;
-            gi.count1table_select    = gsi->count1table_select;
-            gi.sample_rate_idx       = hdr.sample_rate_index;
-            gi.granule_idx           = gr;
-            gi.scfsi_band[0]         = side_info.scfsi[ch][0];
-            gi.scfsi_band[1]         = side_info.scfsi[ch][1];
-            gi.scfsi_band[2]         = side_info.scfsi[ch][2];
-            gi.scfsi_band[3]         = side_info.scfsi[ch][3];
-            int has_scfsi = side_info.scfsi[ch][0] | side_info.scfsi[ch][1] |
-                            side_info.scfsi[ch][2] | side_info.scfsi[ch][3];
+            GranuleInfo *gi = &side_info->granule[gr][ch];
+            gi->sample_rate_idx       = hdr.sample_rate_index;
+            gi->granule_idx           = gr;
+            gi->scfsi_band[0]         = side_info->scfsi[ch][0];
+            gi->scfsi_band[1]         = side_info->scfsi[ch][1];
+            gi->scfsi_band[2]         = side_info->scfsi[ch][2];
+            gi->scfsi_band[3]         = side_info->scfsi[ch][3];
+            int has_scfsi = side_info->scfsi[ch][0] | side_info->scfsi[ch][1] |
+                            side_info->scfsi[ch][2] | side_info->scfsi[ch][3];
             if (gr == 1 && has_scfsi) {
-                memcpy(gi.scalefac_l, ist->scalefac_l[ch], sizeof(gi.scalefac_l));
+                memcpy(gi->scalefac_l, side_info->granule[0][ch].scalefac_l,
+                       sizeof(gi->scalefac_l));
             }
-
-            nz_end_ch[ch] = huffman_decode_granule(&br, &gi, ist->is_samples);
-            if (gr == 0 && has_scfsi) {
-                memcpy(ist->scalefac_l[ch], gi.scalefac_l, sizeof(gi.scalefac_l));
-            }
-            dequantize_samples_q18(ist->is_samples, ist->xr_q18[ch], &gi, nz_end_ch[ch]);
+            nz_end_ch[ch] = huffman_decode_granule(&br, gi, ist->is_samples);
+            dequantize_samples_q18(ist->is_samples, ist->xr_q18[ch], gi, nz_end_ch[ch]);
         }
 
         if (hdr.channels == 2 && hdr.channel_mode == 1 && (hdr.mode_extension & 2)) {
@@ -514,7 +495,7 @@ LONG LIB_MPEGA_decode_frame(REG(a6, struct PrivateBase *pb), REG(a0, MPEGA_STREA
             for (int k = 0; k < cnt; k++) {
                 ist->xr_q18[0][k] = (ist->xr_q18[0][k] + ist->xr_q18[1][k]) >> 1;
             }
-            MP3GranuleSideInfo *gsi0 = &side_info.granule[gr][0];
+            MP3GranuleSideInfo *gsi0 = &side_info->granule[gr][0];
             int bt = gsi0->window_switching_flag ? gsi0->block_type : 0;
             mp3_synthesize_granule_bt_q18_ctx(&ist->synth, 0,
                                               (const int32_t (*)[18])ist->xr_q18[0],
@@ -522,7 +503,7 @@ LONG LIB_MPEGA_decode_frame(REG(a6, struct PrivateBase *pb), REG(a0, MPEGA_STREA
                                               bt, gsi0->mixed_block_flag, max_nz);
         } else {
             for (int ch = 0; ch < hdr.channels; ch++) {
-                MP3GranuleSideInfo *gsi = &side_info.granule[gr][ch];
+                MP3GranuleSideInfo *gsi = &side_info->granule[gr][ch];
                 int bt = gsi->window_switching_flag ? gsi->block_type : 0;
                 int16_t *dst = (int16_t *)pcm[ch] + gr * 576;
                 if (dst) {

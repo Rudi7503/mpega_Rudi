@@ -1,0 +1,14 @@
+audtest.mp2 A/B PASS 1149 frames corr 0.999885 RMS 107.4 max 549 PCM SHA256 0084c434b40655790d07eef1c938c627e4cbab5bb14d46796ef473075870e624
+A ticks min/med/max 105 106 106 realtime 14.158 median CCC run [209793231, 179413045, 53044528, 0, 0, 0, 0, 0] IPC 1.108 pipes % [77.18 22.82  0.  ] cycles/sample/channel 79.25
+B ticks min/med/max 93 93 94 realtime 16.137 median CCC run [185547750, 166270621, 42014198, 0, 0, 0, 0, 0] IPC 1.123 pipes % [79.83 20.17  0.  ] cycles/sample/channel 70.09
+audtest.mp3 A/B PASS 1150 frames corr 0.999834 RMS 119.89 max 5229 PCM SHA256 18a768d649f55bdc3930938b2857bf4c18f3422ec3317674911eb8556ced327d
+A ticks min/med/max 85 86 86 realtime 17.466 median CCC run [170093697, 157624272, 39966582, 0, 0, 0, 0, 0] IPC 1.162 pipes % [79.77 20.23  0.  ] cycles/sample/channel 64.2
+B ticks min/med/max 85 86 86 realtime 17.466 median CCC run [170032577, 147441042, 34625473, 0, 0, 0, 0, 0] IPC 1.071 pipes % [80.98 19.02  0.  ] cycles/sample/channel 64.17
+audmono.mp2 A/B PASS 56 frames corr 0.999991 RMS 98.4 max 486 PCM SHA256 71c7443c96c22b580c2f47553bc19169886b368543a37f91382265db470b085f
+audmono.mp3 A/B PASS 57 frames corr 0.999984 RMS 124.32 max 3242 PCM SHA256 b8dadda8b82a589835d3d350e42cd63df1f3918e09ca7d76fa06c8ead79fa97e
+audzero.mp2 A/B PASS 84 frames corr - RMS 0.0 max 0 PCM SHA256 42ffed10f3b91628a57145265f5329324f9577fdaf2779733b6532d1bbfb84b7
+audzero.mp3 A/B PASS 85 frames corr - RMS 0.0 max 0 PCM SHA256 3e8106a6e51de0b94d80ad24ca02e8abff9a427cc040c3a5ea347141cf80d43f
+audpulse.mp2 A/B PASS 77 frames corr 0.993304 RMS 35.05 max 421 PCM SHA256 d5b981ce96d7719a9ae3c2523a3aaf89f7196e7dc226674576860bd50ea47a6a
+audpulse.mp3 A/B PASS 78 frames corr 0.963203 RMS 106.64 max 4082 PCM SHA256 0d17160b878516d941946ffe63ba49013e448d556d134f1ec19b089d29c5d724
+audlsf.mp2 A/B PASS 39 frames corr 0.999902 RMS 93.86 max 425 PCM SHA256 c5c79943a081d1ef34ec0d364d243e6482dfc762ae1f1348fc6a40eade1b1b91
+audvbr.mp3 A/B PASS 85 frames corr 0.999887 RMS 97.85 max 599 PCM SHA256 dfd9c01d2151a956f8c1e5755f2bab4dd855df2fce0f5a263b6d1e5ea423a1bc

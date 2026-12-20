@@ -64,7 +64,8 @@ static const uint8_t mp2_qrow_4a[15] = { 1, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14
 static const uint8_t mp2_qrow_4b[15] = { 1, 2, 3, 4, 5, 6, 7,  8,  9, 10, 11, 12, 13, 14, 17 }; /* nbal=4, row B (sb 3..10 in B.2a/b) */
 static const uint8_t mp2_qrow_3a[7]  = { 1, 2, 3, 4, 5, 6, 17 };                               /* nbal=3 (sb 11..22 in B.2a/b) */
 static const uint8_t mp2_qrow_2a[3]  = { 1, 2, 17 };                                           /* nbal=2 (sb 23..29 in B.2a/b) */
-static const uint8_t mp2_qrow_4c[15] = { 1, 2, 4, 5, 6, 7, 8,  9, 10, 11, 12, 13, 14, 15, 16 }; /* nbal=4, low bitrate / LSF sb 0..3 */
+static const uint8_t mp2_qrow_4c[15] = { 1, 2, 4, 5, 6, 7, 8,  9, 10, 11, 12, 13, 14, 15, 16 }; /* nbal=4, MPEG-1 low bitrate */
+static const uint8_t mp2_qrow_lsf[15] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 };
 static const uint8_t mp2_qrow_3b[7]  = { 1, 2, 4, 5, 6, 7,  8 };                               /* nbal=3, LSF sb 4..10 */
 static const uint8_t mp2_qrow_2b[3]  = { 1, 2, 4 };                                            /* nbal=2, LSF sb 11..29 */
 
@@ -115,7 +116,7 @@ static const MP2AllocTable mp2_alloc_tables[5] = {
     }},
     /* 4: ISO 13818-3 B.1 LSF (sblimit=30) */
     { 30, {
-        {4, mp2_qrow_4c}, {4, mp2_qrow_4c}, {4, mp2_qrow_4c}, {4, mp2_qrow_4c},
+        {4, mp2_qrow_lsf}, {4, mp2_qrow_lsf}, {4, mp2_qrow_lsf}, {4, mp2_qrow_lsf},
         {3, mp2_qrow_3b}, {3, mp2_qrow_3b}, {3, mp2_qrow_3b}, {3, mp2_qrow_3b},
         {3, mp2_qrow_3b}, {3, mp2_qrow_3b}, {3, mp2_qrow_3b},
         {2, mp2_qrow_2b}, {2, mp2_qrow_2b}, {2, mp2_qrow_2b}, {2, mp2_qrow_2b},

@@ -9,3 +9,4 @@
 __pycache__/
 logs/
 mp3_testbench
+/build/

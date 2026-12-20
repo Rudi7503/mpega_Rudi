@@ -36,3 +36,28 @@ src/mpega_lib.lib.o: src/mpega_lib.c src/libraries/mpega.h src/mp3_def.h
 
 mpega.library: src/mpega_lib.lib.o $(LIB_OBJS)
 	$(CC) $(LIB_CFLAGS) -o $@ src/mpega_lib.lib.o $(LIB_OBJS)
+
+build/snapshot.o: tests/snapshot.s
+	$(AS) $(ASFLAGS) -o $@ $<
+
+build/audcompare: tests/compare.c src/libraries/mpega.h build/snapshot.o
+	$(CC) $(CFLAGS) -Wall $< build/snapshot.o -o $@
+
+build/audrelease: tests/compare.c src/libraries/mpega.h build/snapshot.o
+	$(CC) $(CFLAGS) -Wall -DRELEASE_TEST $< build/snapshot.o -o $@
+
+build/audstages: tests/profile.c tests/compare.c src/libraries/mpega.h build/snapshot.o
+	$(CC) $(CFLAGS) -Wall $< build/snapshot.o -o $@
+
+build/audmusic: tests/play.c tests/compare.c src/audio_arne.c build/snapshot.o
+	$(CC) $(CFLAGS) tests/play.c src/audio_arne.c build/snapshot.o -o $@
+
+build/audtail: tests/tail.c build/fast/src/mp3_dequant_asm.o
+	$(CC) $(CFLAGS) -Wall $^ -o $@
+
+src/mp2_decode.lib.o: src/mp2_tables.h
+
+src/mp3_huffman.o src/mp3_huffman.lib.o: src/mp3_huff_lut.h
+
+build/audhuff: tests/huffman.c build/fast/src/mp3_huffman_asm.o build/fast/src/mp3_huff_t1_10.lib.o build/fast/src/mp3_huff_t11_20.lib.o build/fast/src/mp3_huff_t21_33.lib.o
+	$(CC) $(CFLAGS) $^ -o $@

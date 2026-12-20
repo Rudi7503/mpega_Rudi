@@ -7,12 +7,12 @@
 ;     waehrend der gesamten Schleife fest in CPU-Registern.
 ;   - Pro Paar wird ein Big-Endian 32-Bit-Wort geladen und um (bit_off & 7) nach
 ;     links geschoben (MSB-buendig in d1).
-;   - Die obersten 6 Bits (w >> 26) indizieren die gepackte 16-Bit-LUT (a3):
-;     * Bit 15 == 0: direkter Treffer! Bits 15..12 = hlen (1..6), 11..8 = x, 7..4 = y.
+;   - Die obersten 9 Bits (w >> 23) indizieren die gepackte 16-Bit-LUT (a3):
+;     * Wert != $ffff: direkter Treffer! Bits 15..12 = hlen (1..9), 11..8 = x, 7..4 = y.
 ;       Vorzeichenbit (und optional linbits) werden direkt aus d1 extrahiert.
-;     * Bit 15 == 1: Sub-Range-Suche in entries[sub_s[p6] .. sub_e[p6]-1].
+;     * Wert == $ffff: Sub-Range-Suche in entries[sub_s[prefix] .. sub_e[prefix]-1].
 ;   - _mp3_huff_c1_fast_asm dekodiert 4er-Tupel (v,w,x,y in {-1,0,+1}) fuer Region
-;     count1 (Tabelle A via 6-Bit-LUT oder Tabelle B direkt per bitweisem Komplement).
+;     count1 (Tabellen A und B via gepackter 9-Bit-LUT).
 
             section code,code
 
@@ -61,25 +61,35 @@ _mp3_huff_big_fast_asm:
             lsl.l   d2,d1               ; w = word << (bit_off & 7)
 
             move.l  d1,d0
-            moveq   #26,d2
-            lsr.l   d2,d0               ; p6 = w >> 26
-            add.l   d0,d0               ; p6 * 2
-            move.w  (a3,d0.l),d3        ; packed = (hlen<<12)|(x<<8)|(y<<4), <0 if sub
-            bmi.s   .big_sub
+            moveq   #23,d2
+            lsr.l   d2,d0               ; prefix = w >> 23
+            add.l   d0,d0               ; prefix * 2
+            move.w  (a3,d0.l),d3        ; packed = (hlen<<12)|(x<<8)|(y<<4), $ffff if sub
+            cmpi.w  #-1,d3
+            beq.s   .big_sub
 
             ; Fast packed hit: extract hlen (d2), x (d0), y (d3) with zero struct loads!
             move.w  d3,d2
             moveq   #12,d0
-            lsr.w   d0,d2               ; d2 = hlen (1..6)
+            lsr.w   d0,d2               ; d2 = hlen (1..9)
             add.l   d2,d4               ; bit_off += hlen
             lsl.l   d2,d1               ; w <<= hlen
 
-            tst.l   d7                  ; linbits == 0?
-            bne.s   .big_linbits_packed
-
+            ; d0=x, d3=y. d1 still contains at least 16 valid bits.
+            ; Tables with linbits only need the reload path on escape 15.
             move.w  d3,d0
             lsr.w   #8,d0
-            andi.l  #15,d0              ; x (0..15)
+            andi.l  #15,d0
+            lsr.w   #4,d3
+            andi.l  #15,d3
+            tst.l   d7
+            beq.s   .packed_signs
+            cmpi.l  #15,d0
+            beq.w   .big_linbits_vals
+            cmpi.l  #15,d3
+            beq.w   .big_linbits_vals
+.packed_signs:
+            tst.l   d0
             beq.s   .bpx_zero
             tst.l   d1
             bpl.s   .bpx_pos
@@ -88,8 +98,7 @@ _mp3_huff_big_fast_asm:
             addq.l  #1,d4
 .bpx_zero:  move.l  d0,(a1)+
 
-            lsr.w   #4,d3
-            andi.l  #15,d3              ; y (0..15)
+            tst.l   d3
             beq.s   .bpy_zero
             tst.l   d1
             bpl.s   .bpy_pos
@@ -97,14 +106,6 @@ _mp3_huff_big_fast_asm:
 .bpy_pos:   addq.l  #1,d4
 .bpy_zero:  move.l  d3,(a1)+
             bra.w   .big_loop
-
-.big_linbits_packed:
-            move.w  d3,d0
-            lsr.w   #8,d0
-            andi.l  #15,d0              ; x
-            lsr.w   #4,d3
-            andi.l  #15,d3              ; y
-            bra.s   .big_linbits_vals
 
 .big_sub:
             movea.l 76(sp),a4           ; sub_s
@@ -316,7 +317,7 @@ _mp3_huff_c1_fast_asm:
             lsl.l   d2,d1
 
             move.l  d1,d0
-            moveq   #26,d2
+            moveq   #23,d2
             lsr.l   d2,d0
             add.l   d0,d0
             move.w  (a3,d0.l),d3        ; packed = (hlen<<12)|(ex<<8)

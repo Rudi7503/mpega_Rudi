@@ -1,5 +1,30 @@
 #include "mp3_def.h"
 #include "mp2_tables.h"
+#include <string.h>
+
+/* Initialize once at library load, before exposing the decoder to clients.
+   Include unused codewords so every bit pattern has the original mapping. */
+static int8_t triplets[32 + 128 + 1024][4];
+static const int8_t (*group_table[18])[4];
+
+void mp2_init_triplets(void)
+{
+    int offset = 0;
+    for (int q = 1; q < 18; ++q) {
+        if (!mp2_grouped[q]) continue;
+        int levels = mp2_nlevels[q];
+        int size = 1 << mp2_bits[q];
+        group_table[q] = triplets + offset;
+        for (int code = 0; code < size; ++code) {
+            int value = code;
+            int8_t *dst = triplets[offset++];
+            dst[0] = 2 * (value % levels) + 1 - levels;
+            value /= levels;
+            dst[1] = 2 * (value % levels) + 1 - levels;
+            dst[2] = 2 * (value / levels) + 1 - levels;
+        }
+    }
+}
 
 typedef struct {
     const uint8_t *ptr;
@@ -61,8 +86,9 @@ int mp2_decode_frame(const uint8_t *frame_buf, const MP3Header *hdr,
 
     uint8_t bit_alloc[2][32];
     uint8_t scfsi[2][32];
-    uint8_t sf[2][32][3];
-    uint32_t scale_q30[2][32][3];
+    /* The bitstream repeats the same active subbands for all 12 triplets. */
+    MP2Band *bands = synth->bands;
+    int count = 0;
 
     /* 1. Bit allocation */
     for (int sb = 0; sb < bound; sb++) {
@@ -114,88 +140,93 @@ int mp2_decode_frame(const uint8_t *frame_buf, const MP3Header *hdr,
                         s2 = s1;
                         break;
                 }
-                sf[ch][sb][0] = s0;
-                sf[ch][sb][1] = s1;
-                sf[ch][sb][2] = s2;
-
                 uint8_t q = tbl->sb[sb].qlist[ba - 1];
+                int shared = sb >= bound && ch_num == 2;
+                if (!shared || ch == 0) {
+                    MP2Band *band = &bands[count++];
+                    band->sb = sb;
+                    band->ch = ch;
+                    band->levels = mp2_nlevels[q];
+                    band->bits = mp2_bits[q];
+                    band->triplets = group_table[q];
+                    band->shared = shared;
+                }
+                uint32_t *scale = bands[count - 1].scale[ch];
                 uint32_t inv_n = mp2_inv_n_q30[q];
-                scale_q30[ch][sb][0] = (uint32_t)(((uint64_t)mp2_sf_q16[s0] * inv_n) >> 16);
-                scale_q30[ch][sb][1] = (uint32_t)(((uint64_t)mp2_sf_q16[s1] * inv_n) >> 16);
-                scale_q30[ch][sb][2] = (uint32_t)(((uint64_t)mp2_sf_q16[s2] * inv_n) >> 16);
+                scale[0] = (uint32_t)(((uint64_t)mp2_sf_q16[s0] * inv_n) >> 16);
+                scale[1] = (uint32_t)(((uint64_t)mp2_sf_q16[s1] * inv_n) >> 16);
+                scale[2] = (uint32_t)(((uint64_t)mp2_sf_q16[s2] * inv_n) >> 16);
             }
         }
     }
 
     /* 4. Unpack & dequantize 36 subband samples per subband (3 groups * 4 triplets) */
-    for (int ch = 0; ch < ch_num; ch++) {
-        int32_t *p = &synth->mp2_subband[ch][0][0];
-        for (int i = 0; i < 36 * 32; i++) p[i] = 0;
-    }
+    const int downmix = force_mono && ch_num == 2;
+    if (downmix)
+        memset(synth->mp2.mix_q16, 0, sizeof(synth->mp2.mix_q16));
+    else
+        memset(synth->mp2.q12, 0, ch_num * sizeof(synth->mp2.q12[0]));
 
     for (int gr = 0; gr < 3; gr++) {
         for (int t = 0; t < 4; t++) {
             int base_t = gr * 12 + t * 3;
-            for (int sb = 0; sb < sblimit; sb++) {
-                int ch_end = (sb < bound) ? ch_num : 1;
-                for (int ch = 0; ch < ch_end; ch++) {
-                    uint8_t ba = bit_alloc[ch][sb];
-                    if (ba == 0) continue;
-
-                    uint8_t q = tbl->sb[sb].qlist[ba - 1];
-                    int nlevels = (int)mp2_nlevels[q];
-                    int nbits = (int)mp2_bits[q];
-                    int s0, s1, s2;
-
-                    if (mp2_grouped[q]) {
-                        uint32_t c = mp2_br_read(&br, nbits);
-                        s0 = (int)(c % (uint32_t)nlevels);
-                        c /= (uint32_t)nlevels;
-                        s1 = (int)(c % (uint32_t)nlevels);
-                        s2 = (int)(c / (uint32_t)nlevels);
+            for (const MP2Band *band = bands; band < bands + count; ++band) {
+                int sb = band->sb;
+                int nlevels = band->levels;
+                int nbits = band->bits;
+                int d0, d1, d2;
+                if (band->triplets) {
+                    const int8_t *codes = band->triplets[mp2_br_read(&br, nbits)];
+                    d0 = codes[0];
+                    d1 = codes[1];
+                    d2 = codes[2];
+                } else {
+                    d0 = 2 * (int)mp2_br_read(&br, nbits) + 1 - nlevels;
+                    d1 = 2 * (int)mp2_br_read(&br, nbits) + 1 - nlevels;
+                    d2 = 2 * (int)mp2_br_read(&br, nbits) + 1 - nlevels;
+                }
+                for (int out = band->ch; out <= band->ch + band->shared; ++out) {
+                    uint32_t scale = band->scale[out][gr];
+                    int32_t x = mp2_dequant(d0, scale);
+                    int32_t y = mp2_dequant(d1, scale);
+                    int32_t z = mp2_dequant(d2, scale);
+                    if (downmix) {
+                        int32_t (*dst)[32] = &synth->mp2.mix_q16[out][base_t];
+                        dst[0][sb] = x;
+                        dst[1][sb] = y;
+                        dst[2][sb] = z;
                     } else {
-                        s0 = (int)mp2_br_read(&br, nbits);
-                        s1 = (int)mp2_br_read(&br, nbits);
-                        s2 = (int)mp2_br_read(&br, nbits);
-                    }
-
-                    int d0 = 2 * s0 + 1 - nlevels;
-                    int d1 = 2 * s1 + 1 - nlevels;
-                    int d2 = 2 * s2 + 1 - nlevels;
-
-                    uint32_t sc0 = scale_q30[ch][sb][gr];
-                    synth->mp2_subband[ch][base_t + 0][sb] = mp2_dequant(d0, sc0);
-                    synth->mp2_subband[ch][base_t + 1][sb] = mp2_dequant(d1, sc0);
-                    synth->mp2_subband[ch][base_t + 2][sb] = mp2_dequant(d2, sc0);
-
-                    if (sb >= bound && ch_num == 2) {
-                        uint32_t sc1 = scale_q30[1][sb][gr];
-                        synth->mp2_subband[1][base_t + 0][sb] = mp2_dequant(d0, sc1);
-                        synth->mp2_subband[1][base_t + 1][sb] = mp2_dequant(d1, sc1);
-                        synth->mp2_subband[1][base_t + 2][sb] = mp2_dequant(d2, sc1);
+                        int16_t (*dst)[32] = &synth->mp2.q12[out][base_t];
+                        dst[0][sb] = (int16_t)(x >> 4);
+                        dst[1][sb] = (int16_t)(y >> 4);
+                        dst[2][sb] = (int16_t)(z >> 4);
                     }
                 }
             }
         }
     }
 
-    /* 5. Synthesis Filterbank: 2 * 18 time steps -> 1152 PCM samples per channel */
-    if (force_mono && ch_num == 2) {
-        for (int t = 0; t < 36; t++) {
-            for (int sb = 0; sb < sblimit; sb++) {
-                synth->mp2_subband[0][t][sb] = (synth->mp2_subband[0][t][sb] + synth->mp2_subband[1][t][sb]) >> 1;
+    /* Preserve Q16 until after averaging. Use a separate block so that
+       converting the first channel cannot overwrite the second. */
+    if (downmix) {
+        int16_t mixed[18][32];
+        for (int start = 0; start < 36; start += 18) {
+            for (int t = 0; t < 18; ++t) {
+                for (int sb = 0; sb < 32; ++sb) {
+                    int32_t left = synth->mp2.mix_q16[0][start + t][sb];
+                    int32_t right = synth->mp2.mix_q16[1][start + t][sb];
+                    mixed[t][sb] = (int16_t)((left + right) >> 5);
+                }
             }
+            mp3_synth_filterbank_18_ctx(synth, 0, mixed, pcm_l + 32 * start);
         }
-        mp3_synth_filterbank_18_ctx(synth, 0, &synth->mp2_subband[0][0],  pcm_l);
-        mp3_synth_filterbank_18_ctx(synth, 0, &synth->mp2_subband[0][18], pcm_l + 576);
     } else {
-        mp3_synth_filterbank_18_ctx(synth, 0, &synth->mp2_subband[0][0],  pcm_l);
-        mp3_synth_filterbank_18_ctx(synth, 0, &synth->mp2_subband[0][18], pcm_l + 576);
-        if (ch_num == 2 && pcm_r) {
-            mp3_synth_filterbank_18_ctx(synth, 1, &synth->mp2_subband[1][0],  pcm_r);
-            mp3_synth_filterbank_18_ctx(synth, 1, &synth->mp2_subband[1][18], pcm_r + 576);
+        for (int ch = 0; ch < ch_num; ++ch) {
+            int16_t *pcm = ch ? pcm_r : pcm_l;
+            if (!pcm) continue;
+            mp3_synth_filterbank_18_ctx(synth, ch, synth->mp2.q12[ch], pcm);
+            mp3_synth_filterbank_18_ctx(synth, ch, &synth->mp2.q12[ch][18], pcm + 576);
         }
     }
-
     return 1152;
 }

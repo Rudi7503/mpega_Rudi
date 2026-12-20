@@ -3,9 +3,12 @@
 
 #include <stdint.h>
 
-static int16_t g_huff_lut[34][64];
-static int16_t g_huff_packed_lut[34][64];
-static uint16_t g_huff_sub_start[34][64], g_huff_sub_end[34][64];
+/* The assembly lookup uses the same prefix width. A packed entry uses
+   four length bits, four x bits and four y bits. Only 0xffff is a miss. */
+enum { HUFF_BITS = 9, HUFF_SIZE = 1 << HUFF_BITS };
+static int16_t g_huff_lut[34][HUFF_SIZE];
+static int16_t g_huff_packed_lut[34][HUFF_SIZE];
+static uint16_t g_huff_sub_start[34][HUFF_SIZE], g_huff_sub_end[34][HUFF_SIZE];
 static int g_huff_lut_ready = 0;
 
 static void init_huff_fast_lut(void)
@@ -13,7 +16,7 @@ static void init_huff_fast_lut(void)
     if (g_huff_lut_ready) return;
     for (int t = 0; t < 34; t++) {
         const MP3HuffTable *tbl = mp3_get_huffman_table(t);
-        for (int i = 0; i < 64; i++) {
+        for (int i = 0; i < HUFF_SIZE; i++) {
             g_huff_lut[t][i] = -1;
             g_huff_packed_lut[t][i] = -1;
             g_huff_sub_start[t][i] = 0xFFFF;
@@ -24,8 +27,8 @@ static void init_huff_fast_lut(void)
             int hlen = tbl->entries[idx].hlen;
             uint32_t code = tbl->entries[idx].code;
             if (hlen == 0) continue;
-            if (hlen <= 6) {
-                int sh = 6 - hlen;
+            if (hlen <= HUFF_BITS) {
+                int sh = HUFF_BITS - hlen;
                 int base = (int)(code << sh);
                 int cnt = 1 << sh;
                 int16_t packed = (int16_t)((hlen << 12) | ((tbl->entries[idx].x & 15) << 8) | ((tbl->entries[idx].y & 15) << 4));
@@ -34,7 +37,7 @@ static void init_huff_fast_lut(void)
                     g_huff_packed_lut[t][base + c] = packed;
                 }
             } else {
-                int p = (int)(code >> (hlen - 6));
+                int p = (int)(code >> (hlen - HUFF_BITS));
                 if ((uint16_t)idx < g_huff_sub_start[t][p]) {
                     g_huff_sub_start[t][p] = (uint16_t)idx;
                 }

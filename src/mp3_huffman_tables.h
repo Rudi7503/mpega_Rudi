@@ -11,8 +11,8 @@
 typedef struct {
     uint16_t code;   /* Left-aligned or canonical Huffman code bits */
     uint8_t  hlen;   /* Codeword bit length (0 = end of table) */
-    uint8_t  x;      /* First decoded value (or packed v,w for quads) */
-    uint8_t  y;      /* Second decoded value (or packed x,y for quads) */
+    uint8_t  x;      /* First decoded value (or packed v,w,x,y for quads) */
+    uint8_t  y;      /* Second decoded value (unused for quads) */
 } MP3HuffEntry;
 
 typedef struct {

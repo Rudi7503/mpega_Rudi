@@ -393,9 +393,25 @@ _mp3_dequant_long_all_asm:
             bra.s   .dla_next_band
 
 .dla_tail_zero:
+            ; a1 = first unused coefficient, a6 = nz_end. No stack changes.
+            ; d0 = remaining longs, d1 = block counter, e0 = packed zero.
             move.l  #576,d0
             sub.l   a6,d0               ; 576 - nz_end
             ble.s   .dla_exit
+            move.l  d0,d1
+            lsr.l   #3,d1
+            beq.s   .dlat_rest
+            subq.l  #1,d1
+            peor    e0,e0,e0
+.dlat_blocks:
+            store   e0,(a1)+
+            store   e0,(a1)+
+            store   e0,(a1)+
+            store   e0,(a1)+
+            dbf     d1,.dlat_blocks
+            andi.l  #7,d0
+            beq.s   .dla_exit
+.dlat_rest:
             subq.l  #1,d0
             moveq   #0,d1
 .dlat_l:    move.l  d1,(a1)+

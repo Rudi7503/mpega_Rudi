@@ -253,6 +253,13 @@ int huffman_decode_granule(BitReader *br, GranuleInfo *gi, int32_t is[576])
         int reg_end = reg_ends[r];
         if (i >= reg_end) continue;
         int table_idx = gi->table_select[r];
+        /* Table 0 codes zero pairs without consuming bits. Later regions
+           still use their own tables at the same bit position. */
+        if (table_idx == 0) {
+            memset(is + i, 0, (size_t)(reg_end - i) * sizeof(*is));
+            i = reg_end;
+            continue;
+        }
         const MP3HuffTable *table = mp3_get_huffman_table(table_idx);
         if (!table || !table->entries) {
             break;
@@ -284,8 +291,8 @@ int huffman_decode_granule(BitReader *br, GranuleInfo *gi, int32_t is[576])
         /* Fast path: >= 32 bits remaining, so fast_load_be32 & hlen<=24+2 signs are always in-bounds */
         while (i < reg_end && bit_off + 32 <= end_bit) {
             uint32_t w = fast_load_be32(buf, bit_off);
-            uint32_t p6 = w >> 26;
-            int16_t hit = lut[p6];
+            uint32_t prefix = w >> (32 - HUFF_BITS);
+            int16_t hit = lut[prefix];
             const MP3HuffEntry *e = NULL;
 
             if (hit >= 0) {
@@ -293,8 +300,8 @@ int huffman_decode_granule(BitReader *br, GranuleInfo *gi, int32_t is[576])
                 bit_off += e->hlen;
                 w <<= e->hlen;
             } else {
-                uint16_t s = sub_s[p6];
-                uint16_t en = sub_e[p6];
+                uint16_t s = sub_s[prefix];
+                uint16_t en = sub_e[prefix];
                 for (uint16_t idx = s; idx < en; idx++) {
                     const MP3HuffEntry *cand = &entries[idx];
                     if ((w >> (32 - cand->hlen)) == cand->code) {
@@ -369,8 +376,8 @@ int huffman_decode_granule(BitReader *br, GranuleInfo *gi, int32_t is[576])
         /* Safe tail path (< 32 bits remaining before end_bit) */
         while (i < reg_end && bit_off < end_bit) {
             uint32_t w = load_be32_at(buf, bit_off, end_bit);
-            uint32_t p6 = w >> 26;
-            int16_t hit = lut[p6];
+            uint32_t prefix = w >> (32 - HUFF_BITS);
+            int16_t hit = lut[prefix];
             const MP3HuffEntry *e = NULL;
 
             if (hit >= 0) {
@@ -381,8 +388,8 @@ int huffman_decode_granule(BitReader *br, GranuleInfo *gi, int32_t is[576])
                     e = cand;
                 }
             } else {
-                uint16_t s = sub_s[p6];
-                uint16_t en = sub_e[p6];
+                uint16_t s = sub_s[prefix];
+                uint16_t en = sub_e[prefix];
                 for (uint16_t idx = s; idx < en; idx++) {
                     const MP3HuffEntry *cand = &entries[idx];
                     if (bit_off + cand->hlen <= end_bit) {
@@ -481,8 +488,8 @@ int huffman_decode_granule(BitReader *br, GranuleInfo *gi, int32_t is[576])
             /* Fast count1 path (>= 32 bits remaining) */
             while (i + 4 <= 576 && bit_off + 32 <= end_bit) {
                 uint32_t bw = fast_load_be32(buf, bit_off);
-                uint32_t p6 = bw >> 26;
-                int16_t hit = lut[p6];
+                uint32_t prefix = bw >> (32 - HUFF_BITS);
+                int16_t hit = lut[prefix];
                 const MP3HuffEntry *e = NULL;
 
                 if (hit >= 0) {
@@ -490,8 +497,8 @@ int huffman_decode_granule(BitReader *br, GranuleInfo *gi, int32_t is[576])
                     bit_off += e->hlen;
                     bw <<= e->hlen;
                 } else {
-                    uint16_t s = sub_s[p6];
-                    uint16_t en = sub_e[p6];
+                    uint16_t s = sub_s[prefix];
+                    uint16_t en = sub_e[prefix];
                     for (uint16_t idx = s; idx < en; idx++) {
                         const MP3HuffEntry *cand = &entries[idx];
                         if ((bw >> (32 - cand->hlen)) == cand->code) {
@@ -516,8 +523,8 @@ int huffman_decode_granule(BitReader *br, GranuleInfo *gi, int32_t is[576])
             /* Tail count1 path (< 32 bits remaining) */
             while (i + 4 <= 576 && bit_off < end_bit) {
                 uint32_t bw = load_be32_at(buf, bit_off, end_bit);
-                uint32_t p6 = bw >> 26;
-                int16_t hit = lut[p6];
+                uint32_t prefix = bw >> (32 - HUFF_BITS);
+                int16_t hit = lut[prefix];
                 const MP3HuffEntry *e = NULL;
 
                 if (hit >= 0) {
@@ -528,8 +535,8 @@ int huffman_decode_granule(BitReader *br, GranuleInfo *gi, int32_t is[576])
                         e = cand;
                     }
                 } else {
-                    uint16_t s = sub_s[p6];
-                    uint16_t en = sub_e[p6];
+                    uint16_t s = sub_s[prefix];
+                    uint16_t en = sub_e[prefix];
                     for (uint16_t idx = s; idx < en; idx++) {
                         const MP3HuffEntry *cand = &entries[idx];
                         if (bit_off + cand->hlen <= end_bit) {
@@ -554,6 +561,8 @@ int huffman_decode_granule(BitReader *br, GranuleInfo *gi, int32_t is[576])
                     if (ex & 2) { is[i + 2] = ((int32_t)bw < 0) ? -1 : 1; bw <<= 1; bit_off++; } else { is[i + 2] = 0; }
                     if (ex & 1) { is[i + 3] = ((int32_t)bw < 0) ? -1 : 1;           bit_off++; } else { is[i + 3] = 0; }
                 } else {
+                    int signs = (ex & 1) + ((ex >> 1) & 1) + ((ex >> 2) & 1) + (ex >> 3);
+                    if (bit_off + signs > end_bit) break;
                     for (int q = 0; q < 4; q++) {
                         if (ex & (8 >> q)) {
                             uint32_t sb = fast_load_be32(buf, bit_off);

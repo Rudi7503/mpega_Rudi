@@ -53,7 +53,15 @@ typedef struct {
     int preflag;
     int scalefac_scale;
     int count1table_select;
-} MP3GranuleSideInfo;
+    int scfsi;
+    int sample_rate_idx;
+    int granule_idx;
+    int scfsi_band[4];
+    int scalefac_l[23];
+    int scalefac_s[13][3];
+} GranuleInfo;
+
+typedef GranuleInfo MP3GranuleSideInfo;
 
 typedef struct {
     int main_data_begin;
@@ -68,29 +76,6 @@ typedef struct {
     uint32_t bit_offset;
     uint32_t size_in_bits;
 } BitReader;
-
-typedef struct {
-    int part2_3_length;
-    int big_values;
-    int global_gain;
-    int scalefac_compress;
-    int window_switching_flag;
-    int block_type;
-    int mixed_block_flag;
-    int table_select[3];
-    int subblock_gain[3];
-    int region0_count;
-    int region1_count;
-    int preflag;
-    int scalefac_scale;
-    int count1table_select;
-    int scfsi;
-    int sample_rate_idx;
-    int granule_idx;
-    int scfsi_band[4];
-    int scalefac_l[23];
-    int scalefac_s[13][3];
-} GranuleInfo;
 
 /* Shared module prototypes */
 void bs_init(BitStream *bs, const uint8_t *data, int len);
@@ -107,20 +92,31 @@ void mp3_synthesize_granule_bt(float in[32][18], int16_t *pcm_out, int channels,
 void mp3_synthesize_granule_bt_q18(const int32_t in_q18[32][18], int16_t *pcm_out, int channels, int block_type, int mixed_block_flag, int nz_end);
 
 typedef struct {
+    int sb, ch, levels, bits, shared;
+    const int8_t (*triplets)[4];
+    uint32_t scale[2][3];
+} MP2Band;
+
+typedef struct {
     int32_t  overlap_q16[2][32][18];
     int16_t  V_delay[2][1024];
     int      V_pos[2];
     uint32_t ov_nonzero_mask[2];
-    int32_t  mp2_subband[2][36][32];
+    union {
+        int16_t q12[2][36][32];
+        int32_t mix_q16[2][36][32];
+    } mp2;
+    MP2Band bands[64];
 } MP3SynthState;
 
 void mp3_synth_init_tables_public(void);
 void mp3_synthesize_granule_bt_q18_ctx(MP3SynthState *st, int ch, const int32_t in_q18[32][18],
                                        int16_t *pcm_ch_out, int block_type, int mixed_block_flag, int nz_end);
-void mp3_synth_filterbank_18_ctx(MP3SynthState *st, int ch, int32_t time_samples_q16[18][32],
+void mp3_synth_filterbank_18_ctx(MP3SynthState *st, int ch, int16_t samples_q12[18][32],
                                  int16_t *pcm_ch_out);
 
 /* Layer II (MP2) decoder */
+void mp2_init_triplets(void);
 int mp2_decode_frame(const uint8_t *frame_buf, const MP3Header *hdr,
                      MP3SynthState *synth, int16_t *pcm_l, int16_t *pcm_r, int force_mono);
 
