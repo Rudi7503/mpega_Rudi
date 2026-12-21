@@ -1,0 +1,56 @@
+--- a/src/mp3_dct32_ammx.s
++++ b/src/mp3_dct32_ammx.s
+@@ -341 +341,26 @@
+-            win_tap d2,paddw,0          ; 5
++            ; Tap 5, Q16. Erst Samples 0..15, dann 16..31.
++            load    (a0)+,e0
++            lea     64(a5),a5           ; naechste Eingabe
++            load    (a0)+,e1
++            load    (a0)+,e2
++            load    (a0)+,e3
++            pmulh   (a4)+,e0,e4
++            pmulh   (a4)+,e1,e5
++            pmulh   (a4)+,e2,e6
++            pmulh   (a4)+,e3,e7
++            paddw   e4,e8,e8
++            paddw   e5,e9,e9
++            paddw   e6,e10,e10
++            paddw   e7,e11,e11
++            load    (a0)+,e0
++            load    (a0)+,e1
++            load    (a0)+,e2
++            load    (a0)+,e3
++            pmulh   (a4)+,e0,e4
++            pmulh   (a4)+,e1,e5
++            pmulh   (a4)+,e2,e6
++            pmulh   (a4)+,e3,e7
++            paddw   e4,e12,e12
++            paddw   e5,e13,e13
++            paddw   e6,e14,e14
++            paddw   e7,e15,e15
+@@ -344,3 +368,0 @@
+-            movea.l a6,a0               ; pcm_dst
+-            adda.l  80(sp),a6          ; pcm_dst += pcm_stride
+-            lea     64(a5),a5           ; in_ptr += 64
+@@ -350,0 +373 @@
++            ; Acht STORE erhoehen a6 direkt um 64 Bytes.
+@@ -384,8 +407,8 @@
+-            store   e8,(a0)+
+-            store   e9,(a0)+
+-            store   e10,(a0)+
+-            store   e11,(a0)+
+-            store   e12,(a0)+
+-            store   e13,(a0)+
+-            store   e14,(a0)+
+-            store   e15,(a0)+
++            store   e8,(a6)+
++            store   e9,(a6)+
++            store   e10,(a6)+
++            store   e11,(a6)+
++            store   e12,(a6)+
++            store   e13,(a6)+
++            store   e14,(a6)+
++            store   e15,(a6)+
+@@ -394,0 +418,2 @@
++            movea.l a6,a0
++            adda.l  80(sp),a6

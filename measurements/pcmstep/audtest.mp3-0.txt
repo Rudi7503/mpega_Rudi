@@ -1,0 +1,2 @@
+RAM:audtest.mp3 layer=3 rate=44100 channels=2
+frames=1150 diff=0 PASS

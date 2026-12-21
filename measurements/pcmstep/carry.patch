@@ -1,0 +1,201 @@
+--- a/src/mp3_dct32_ammx.s
++++ b/src/mp3_dct32_ammx.s
+@@ -8 +8,2 @@
+-; Window: e0..7 scratch, e8..15 sums, e16..23 = Vcur[0..31] until tap 0.
++; Carry e16..19 = previous V[32..47]. e20..23 = Tap 0 + 1, first half.
++; e4..7 = Tap 0 second half. Window uses e0..3 scratch and e8..15 sums.
+@@ -50,8 +51,8 @@
+-            pmulh   (a4)+,e0,e4
+-            pmulh   (a4)+,e1,e5
+-            pmulh   (a4)+,e2,e6
+-            pmulh   (a4)+,e3,e7
+-            \2   e4,e8,e8
+-            \2   e5,e9,e9
+-            \2   e6,e10,e10
+-            \2   e7,e11,e11
++            pmulh   (a4)+,e0,e0
++            pmulh   (a4)+,e1,e1
++            pmulh   (a4)+,e2,e2
++            pmulh   (a4)+,e3,e3
++            \2   e0,e8,e8
++            \2   e1,e9,e9
++            \2   e2,e10,e10
++            \2   e3,e11,e11
+@@ -62 +63 @@
+-            pmulh   (a4)+,e0,e4
++            pmulh   (a4)+,e0,e0
+@@ -66,7 +67,7 @@
+-            pmulh   (a4)+,e1,e5
+-            pmulh   (a4)+,e2,e6
+-            pmulh   (a4)+,e3,e7
+-            \2   e4,e12,e12
+-            \2   e5,e13,e13
+-            \2   e6,e14,e14
+-            \2   e7,e15,e15
++            pmulh   (a4)+,e1,e1
++            pmulh   (a4)+,e2,e2
++            pmulh   (a4)+,e3,e3
++            \2   e0,e12,e12
++            \2   e1,e13,e13
++            \2   e2,e14,e14
++            \2   e3,e15,e15
+@@ -109,0 +111,6 @@
++            ; First iteration uses the previous row already in the ring.
++            lea     64(a2,d0.l),a0
++            load    (a0)+,e16
++            load    (a0)+,e17
++            load    (a0)+,e18
++            load    (a0)+,e19
+@@ -195,8 +202,8 @@
+-            vperm   #$018923ab,e0,e14,e16    ; Q0 = Vcur[0..3]
+-            vperm   #$45cd67ef,e0,e14,e17    ; Q1 = Vcur[4..7]
+-            vperm   #$018923ab,e1,e15,e18    ; Q2 = Vcur[8..11]
+-            vperm   #$45cd67ef,e1,e15,e19    ; Q3 = Vcur[12..15]
+-            store   e16,(a4)
+-            store   e17,8(a4)
+-            store   e18,16(a4)
+-            store   e19,24(a4)
++            vperm   #$018923ab,e0,e14,e20    ; Q0 = Vcur[0..3]
++            vperm   #$45cd67ef,e0,e14,e21    ; Q1 = Vcur[4..7]
++            vperm   #$018923ab,e1,e15,e22    ; Q2 = Vcur[8..11]
++            vperm   #$45cd67ef,e1,e15,e23    ; Q3 = Vcur[12..15]
++            store   e20,(a4)
++            store   e21,8(a4)
++            store   e22,16(a4)
++            store   e23,24(a4)
+@@ -205 +212 @@
+-            ; e6/e1/e2/e3 = -Q, e0 = Null, e20..23 = gespiegelte Worte.
++            ; e9/e1/e2/e3 = -Q, e0 = Null, e4..7 = gespiegelte Worte.
+@@ -207,14 +214,29 @@
+-            psubw   e16,e0,e6
+-            psubw   e17,e0,e1
+-            psubw   e18,e0,e2
+-            psubw   e19,e0,e3
+-            vperm   #$01efcdab,e0,e3,e20   ; 0, -Q15, -Q14, -Q13
+-            store   e20,32(a4)
+-            vperm   #$01efcdab,e3,e2,e21   ; -Q12 bis -Q9
+-            store   e21,40(a4)
+-            vperm   #$01efcdab,e2,e1,e22   ; -Q8 bis -Q5
+-            store   e22,48(a4)
+-            vperm   #$01efcdab,e1,e6,e23   ; -Q4 bis -Q1
+-            store   e23,56(a4)
+-            ; -Q0 bleibt in e6 bis P15 bereitsteht.
+-
++            psubw   e20,e0,e9
++            psubw   e21,e0,e1
++            psubw   e22,e0,e2
++            psubw   e23,e0,e3
++            vperm   #$01efcdab,e0,e3,e4   ; 0, -Q15, -Q14, -Q13
++            store   e4,32(a4)
++            vperm   #$01efcdab,e3,e2,e5   ; -Q12 bis -Q9
++            store   e5,40(a4)
++            vperm   #$01efcdab,e2,e1,e6   ; -Q8 bis -Q5
++            store   e6,48(a4)
++            vperm   #$01efcdab,e1,e9,e7   ; -Q4 bis -Q1
++            store   e7,56(a4)
++            ; -Q0 bleibt in e9 bis P15 bereitsteht.
++
++            ; Combine separately rounded products modulo 2^16.
++            ; Tap 0 starts at offset 640, Tap 1 starts at 704.
++            movea.l 148(sp),a1
++            pmulh   640(a1),e20,e20
++            pmulh   648(a1),e21,e21
++            pmulh   656(a1),e22,e22
++            pmulh   664(a1),e23,e23
++            pmulh   704(a1),e16,e16
++            pmulh   712(a1),e17,e17
++            pmulh   720(a1),e18,e18
++            pmulh   728(a1),e19,e19
++            paddw   e16,e20,e20
++            paddw   e17,e21,e21
++            paddw   e18,e22,e22
++            paddw   e19,e23,e23
+@@ -222,19 +244,19 @@
+-            vperm   #$018923ab,e8,e10,e0
+-            vperm   #$45cd67ef,e8,e10,e1
+-            vperm   #$018923ab,e0,e12,e2    ; P0 = Vcur[48..51]
+-            vperm   #$45cd67ef,e0,e12,e3    ; P1 = Vcur[52..55]
+-            vperm   #$018923ab,e1,e13,e4    ; P2 = Vcur[56..59]
+-            vperm   #$45cd67ef,e1,e13,e5    ; P3 = Vcur[60..63]
+-            store   e2,96(a4)
+-            store   e3,104(a4)
+-            store   e4,112(a4)
+-            store   e5,120(a4)
+-
+-            vperm   #$01efcdab,e6,e5,e7   ; -Q0, P15, P14, P13
+-            store   e7,64(a4)
+-            vperm   #$01efcdab,e5,e4,e7   ; P12 bis P9
+-            store   e7,72(a4)
+-            vperm   #$01efcdab,e4,e3,e7   ; P8 bis P5
+-            store   e7,80(a4)
+-            vperm   #$01efcdab,e3,e2,e7   ; P4 bis P1
+-            store   e7,88(a4)
++            vperm   #$018923ab,e8,e10,e14
++            vperm   #$45cd67ef,e8,e10,e15
++            vperm   #$018923ab,e14,e12,e0    ; P0 = Vcur[48..51]
++            vperm   #$45cd67ef,e14,e12,e1    ; P1 = Vcur[52..55]
++            vperm   #$018923ab,e15,e13,e2    ; P2 = Vcur[56..59]
++            vperm   #$45cd67ef,e15,e13,e3    ; P3 = Vcur[60..63]
++            store   e0,96(a4)
++            store   e1,104(a4)
++            store   e2,112(a4)
++            store   e3,120(a4)
++
++            vperm   #$01efcdab,e9,e3,e16   ; -Q0, P15, P14, P13
++            store   e16,64(a4)
++            vperm   #$01efcdab,e3,e2,e17   ; P12 bis P9
++            store   e17,72(a4)
++            vperm   #$01efcdab,e2,e1,e18   ; P8 bis P5
++            store   e18,80(a4)
++            vperm   #$01efcdab,e1,e0,e19   ; P4 bis P1
++            store   e19,88(a4)
+@@ -313,4 +335,3 @@
+-            ; Tap 0: Vcur[0..31] liegt seit der Verteilung in e16..e23.
+-            ; Der Ring bleibt fuer spaetere Zeitschritte vollstaendig.
+-            ; Tap 1 beginnt bei Vcur + 192 Bytes modulo 2048.
+-            pmulh   (a4)+,e16,e0
++            ; Tap 0 + 1 lanes 0..15 were combined at distribution.
++            lea     32(a4),a4
++            paddw   e20,e8,e8
+@@ -318 +339 @@
+-            pmulh   (a4)+,e17,e1
++            paddw   e21,e9,e9
+@@ -320 +341 @@
+-            pmulh   (a4)+,e18,e2
++            paddw   e22,e10,e10
+@@ -322 +343,19 @@
+-            pmulh   (a4)+,e19,e3
++            paddw   e23,e11,e11
++            lea     32(a2,d3.l),a0
++            pmulh   (a4)+,e4,e0
++            pmulh   (a4)+,e5,e1
++            pmulh   (a4)+,e6,e2
++            pmulh   (a4)+,e7,e3
++            paddw   e0,e12,e12
++            lea     32(a4),a4
++            paddw   e1,e13,e13
++            paddw   e2,e14,e14
++            paddw   e3,e15,e15
++            ; Tap 1 lanes 16..31 from ring, prepare tap 2.
++            load    (a0)+,e0
++            add.l   d2,d3
++            load    (a0)+,e1
++            load    (a0)+,e2
++            and.l   d5,d3
++            load    (a0)+,e3
++            pmulh   (a4)+,e0,e0
+@@ -324,8 +363,3 @@
+-            paddw   e0,e8,e8
+-            paddw   e1,e9,e9
+-            paddw   e2,e10,e10
+-            paddw   e3,e11,e11
+-            pmulh   (a4)+,e20,e0
+-            pmulh   (a4)+,e21,e1
+-            pmulh   (a4)+,e22,e2
+-            pmulh   (a4)+,e23,e3
++            pmulh   (a4)+,e1,e1
++            pmulh   (a4)+,e2,e2
++            pmulh   (a4)+,e3,e3
+@@ -336,2 +369,0 @@
+-
+-            win_tap d2,paddw,1          ; 1

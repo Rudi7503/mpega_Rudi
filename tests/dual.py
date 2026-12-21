@@ -67,7 +67,7 @@ def series(folder, codec, tool):
               f"{1149*1152*50/44100/ticks[7]:.3f}x", [p1, p2, p3], f"IPC {total/cycles:.3f}",
               [round(100*p/total, 2) for p in (p1,p2,p3)], rest)
     print(f"CCC change {100*(costs[1]/costs[0]-1):+.2f}%  wins {wins}/5")
-    if folder.name in {"ring", "q16"}:
+    if folder.name in {"ring", "q16", "pcmstep"}:
         print("paired CCC changes (%)", " ".join(f"{v:+.3f}" for v in changes))
 
 
@@ -76,7 +76,7 @@ if __name__ == "__main__":
     report(root)
     if root.name == "pairs":
         verify_pairs(root)
-    if root.name in {"ring", "q16"}:
+    if root.name in {"ring", "q16", "pcmstep"}:
         bank = "alignment.txt" if root.name == "ring" else "reference.txt"
         for name, result in (
                 (bank, "filterbank cases=512 words=819200 diff=0 PASS"),

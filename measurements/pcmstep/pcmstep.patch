@@ -1,0 +1,36 @@
+--- a/src/mp3_dct32_ammx.s
++++ b/src/mp3_dct32_ammx.s
+@@ -341 +341,28 @@
+-            win_tap d2,paddw,0          ; 5
++            ; Tap 5, Q16. Erst Samples 0..15, dann 16..31.
++            load    (a0)+,e0
++            lea     64(a5),a5           ; naechste Eingabe
++            load    (a0)+,e1
++            load    (a0)+,e2
++            load    (a0)+,e3
++            pmulh   (a4)+,e0,e4
++            pmulh   (a4)+,e1,e5
++            pmulh   (a4)+,e2,e6
++            pmulh   (a4)+,e3,e7
++            paddw   e4,e8,e8
++            paddw   e5,e9,e9
++            paddw   e6,e10,e10
++            paddw   e7,e11,e11
++            load    (a0)+,e0
++            load    (a0)+,e1
++            load    (a0)+,e2
++            load    (a0)+,e3
++            pmulh   (a4)+,e0,e4
++            movea.l a6,a0               ; letzter Ring-LOAD ist erfolgt
++            pmulh   (a4)+,e1,e5
++            pmulh   (a4)+,e2,e6
++            pmulh   (a4)+,e3,e7
++            paddw   e4,e12,e12
++            adda.l  80(sp),a6           ; naechste PCM-Zeile
++            paddw   e5,e13,e13
++            paddw   e6,e14,e14
++            paddw   e7,e15,e15
+@@ -344,3 +370,0 @@
+-            movea.l a6,a0               ; pcm_dst
+-            adda.l  80(sp),a6          ; pcm_dst += pcm_stride
+-            lea     64(a5),a5           ; in_ptr += 64
