@@ -5,7 +5,7 @@
 ; Planar library path: signed high products, 16-bit wrapping sums.
 ; a5/a6 = input/output, d7 = time counter, d3/d5 = ring offset/mask.
 ; DCT: e0..3 odd inputs, e4..7 scratch, e8..15 independent sums.
-; Window: e0..7 scratch, e8..15 sums. First products seed each sum.
+; Window: e0..7 scratch, e8..15 sums, e16..23 = Vcur[0..31] until tap 0.
 ; a0 = coefficient cursor in DCT, sample cursor in window. a4 = window cursor.
 
             section code,code
@@ -192,30 +192,30 @@ _mp3_filterbank_18_ammx:
             ; Vcur[0..15]  (0..31(a4)):   [ee_hi, odd_hi_even, eo_hi, odd_hi_odd]
             vperm   #$018923ab,e9,e11,e0
             vperm   #$45cd67ef,e9,e11,e1
-            vperm   #$018923ab,e0,e14,e2    ; Q0 = Vcur[0..3]
-            vperm   #$45cd67ef,e0,e14,e3    ; Q1 = Vcur[4..7]
-            vperm   #$018923ab,e1,e15,e4    ; Q2 = Vcur[8..11]
-            vperm   #$45cd67ef,e1,e15,e5    ; Q3 = Vcur[12..15]
-            store   e2,(a4)
-            store   e3,8(a4)
-            store   e4,16(a4)
-            store   e5,24(a4)
+            vperm   #$018923ab,e0,e14,e16    ; Q0 = Vcur[0..3]
+            vperm   #$45cd67ef,e0,e14,e17    ; Q1 = Vcur[4..7]
+            vperm   #$018923ab,e1,e15,e18    ; Q2 = Vcur[8..11]
+            vperm   #$45cd67ef,e1,e15,e19    ; Q3 = Vcur[12..15]
+            store   e16,(a4)
+            store   e17,8(a4)
+            store   e18,16(a4)
+            store   e19,24(a4)
 
             ; Mitte in 8-Byte-Schritten schreiben. Q = Vcur[0..15].
-            ; e6/e1/e2/e3 = -Q, e0 = Null, e7 = vier ausgewaehlte Worte.
+            ; e6/e1/e2/e3 = -Q, e0 = Null, e20..23 = gespiegelte Worte.
             peor    e0,e0,e0
-            psubw   e2,e0,e6
-            psubw   e3,e0,e1
-            psubw   e4,e0,e2
-            psubw   e5,e0,e3
-            vperm   #$01efcdab,e0,e3,e7   ; 0, -Q15, -Q14, -Q13
-            store   e7,32(a4)
-            vperm   #$01efcdab,e3,e2,e7   ; -Q12 bis -Q9
-            store   e7,40(a4)
-            vperm   #$01efcdab,e2,e1,e7   ; -Q8 bis -Q5
-            store   e7,48(a4)
-            vperm   #$01efcdab,e1,e6,e7   ; -Q4 bis -Q1
-            store   e7,56(a4)
+            psubw   e16,e0,e6
+            psubw   e17,e0,e1
+            psubw   e18,e0,e2
+            psubw   e19,e0,e3
+            vperm   #$01efcdab,e0,e3,e20   ; 0, -Q15, -Q14, -Q13
+            store   e20,32(a4)
+            vperm   #$01efcdab,e3,e2,e21   ; -Q12 bis -Q9
+            store   e21,40(a4)
+            vperm   #$01efcdab,e2,e1,e22   ; -Q8 bis -Q5
+            store   e22,48(a4)
+            vperm   #$01efcdab,e1,e6,e23   ; -Q4 bis -Q1
+            store   e23,56(a4)
             ; -Q0 bleibt in e6 bis P15 bereitsteht.
 
             ; P = Vcur[48..63]
@@ -239,7 +239,7 @@ _mp3_filterbank_18_ammx:
             vperm   #$01efcdab,e3,e2,e7   ; P4 bis P1
             store   e7,88(a4)
 
-            ; --- 4. AMMX 512-tap Direct Window (16 E-Register e0..e15, 8 Chunks parallel) ---
+            ; --- 4. AMMX 512-tap Direct Window (24 E-Register e0..e23, 8 Chunks parallel) ---
             movea.l 148(sp),a4          ; packed_window
             ; Taps 6..9 zunaechst mit umgekehrtem Vorzeichen.
             ; Der Faktor -4 stellt das Vorzeichen beim Skalieren wieder her.
@@ -303,16 +303,42 @@ _mp3_filterbank_18_ammx:
 
 
             ; Q16: Taps 10..15 und 0..5. Der Ring springt 15 -> 0.
-            rept    2
-            win_tap d1,psubw,1
-            win_tap d2,psubw,1
-            win_tap d1,paddw,1
-            win_tap d2,paddw,1
-            endr
-            win_tap d1,psubw,1
-            win_tap d2,psubw,1
-            win_tap d1,paddw,1
-            win_tap d2,paddw,0
+            win_tap d1,psubw,1          ; 10
+            win_tap d2,psubw,1          ; 11
+            win_tap d1,paddw,1          ; 12
+            win_tap d2,paddw,1          ; 13
+            win_tap d1,psubw,1          ; 14
+            win_tap d2,psubw,0          ; 15, kein LOAD-Zeiger fuer Tap 0
+
+            ; Tap 0: Vcur[0..31] liegt seit der Verteilung in e16..e23.
+            ; Der Ring bleibt fuer spaetere Zeitschritte vollstaendig.
+            ; Tap 1 beginnt bei Vcur + 192 Bytes modulo 2048.
+            pmulh   (a4)+,e16,e0
+            move.l  d0,d3
+            pmulh   (a4)+,e17,e1
+            add.l   d1,d3
+            pmulh   (a4)+,e18,e2
+            and.l   d5,d3
+            pmulh   (a4)+,e19,e3
+            lea     (a2,d3.l),a0
+            paddw   e0,e8,e8
+            paddw   e1,e9,e9
+            paddw   e2,e10,e10
+            paddw   e3,e11,e11
+            pmulh   (a4)+,e20,e0
+            pmulh   (a4)+,e21,e1
+            pmulh   (a4)+,e22,e2
+            pmulh   (a4)+,e23,e3
+            paddw   e0,e12,e12
+            paddw   e1,e13,e13
+            paddw   e2,e14,e14
+            paddw   e3,e15,e15
+
+            win_tap d2,paddw,1          ; 1
+            win_tap d1,psubw,1          ; 2
+            win_tap d2,psubw,1          ; 3
+            win_tap d1,paddw,1          ; 4
+            win_tap d2,paddw,0          ; 5
 
             ; --- 5. Shift << 4, Clamp, Store ---
             movea.l a6,a0               ; pcm_dst
