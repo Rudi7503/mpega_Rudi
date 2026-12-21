@@ -14,8 +14,7 @@ extern uint32_t mp3_huff_big_fast_asm(
 extern uint32_t mp3_huff_c1_fast_asm(
     const uint8_t *buf, uint32_t bit_off, uint32_t fast_end,
     int32_t *is_cur, int32_t *is_end,
-    const MP3HuffEntry *entries, const int16_t *lut,
-    const uint16_t *sub_s, const uint16_t *sub_e,
+    const uint16_t *prefix, const int32_t values[81][4],
     int32_t **is_out);
 #endif
 
@@ -266,7 +265,9 @@ int huffman_decode_granule(BitReader *br, GranuleInfo *gi, int32_t is[576])
         }
         const MP3HuffEntry *entries = table->entries;
         const int16_t *lut = g_huff_lut[table_idx];
+#ifdef __AMIGA__
         const int16_t *packed_lut = g_huff_packed_lut[table_idx];
+#endif
         const uint16_t *sub_s = g_huff_sub_start[table_idx];
         const uint16_t *sub_e = g_huff_sub_end[table_idx];
         int linbits = table->linbits;
@@ -470,7 +471,6 @@ int huffman_decode_granule(BitReader *br, GranuleInfo *gi, int32_t is[576])
         if (table && table->entries) {
             const MP3HuffEntry *entries = table->entries;
             const int16_t *lut = g_huff_lut[c1_idx];
-            const int16_t *packed_lut = g_huff_packed_lut[c1_idx];
             const uint16_t *sub_s = g_huff_sub_start[c1_idx];
             const uint16_t *sub_e = g_huff_sub_end[c1_idx];
 
@@ -480,8 +480,7 @@ int huffman_decode_granule(BitReader *br, GranuleInfo *gi, int32_t is[576])
                 bit_off = mp3_huff_c1_fast_asm(
                     buf, bit_off, end_bit - 12,
                     &is[i], &is[572],
-                    entries, packed_lut, sub_s, sub_e,
-                    &is_out);
+                    count1_prefix[c1_idx-32], count1_values, &is_out);
                 i = (int)(is_out - is);
             }
 #else

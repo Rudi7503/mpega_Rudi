@@ -8,11 +8,12 @@
 ;   - Pro Paar wird ein Big-Endian 32-Bit-Wort geladen und um (bit_off & 7) nach
 ;     links geschoben (MSB-buendig in d1).
 ;   - Die obersten 9 Bits (w >> 23) indizieren die gepackte 16-Bit-LUT (a3):
-;     * Wert != $ffff: direkter Treffer! Bits 15..12 = hlen (1..9), 11..8 = x, 7..4 = y.
+;     * Laenge 1..9 unten: x vorzeichenbehaftet in 15..8, y in 7..4.
+;     * Unteres Nibble gleich 0: Bits 15..12 = hlen (1..9), 11..8 = x, 7..4 = y.
 ;       Vorzeichenbit (und optional linbits) werden direkt aus d1 extrahiert.
 ;     * Wert == $ffff: Sub-Range-Suche in entries[sub_s[prefix] .. sub_e[prefix]-1].
 ;   - _mp3_huff_c1_fast_asm dekodiert 4er-Tupel (v,w,x,y in {-1,0,+1}) fuer Region
-;     count1 (Tabellen A und B via gepackter 9-Bit-LUT).
+;     count1 (Tabellen A und B via gepackter 10-Bit-LUT mit Vorzeichen).
 
             section code,code
 
@@ -64,9 +65,24 @@ _mp3_huff_big_fast_asm:
             moveq   #23,d2
             lsr.l   d2,d0               ; prefix = w >> 23
             add.l   d0,d0               ; prefix * 2
-            move.w  (a3,d0.l),d3        ; packed = (hlen<<12)|(x<<8)|(y<<4), $ffff if sub
+            move.w  (a3,d0.l),d3        ; $ffff = Untertabelle, sonst Paar
             cmpi.w  #-1,d3
-            beq.s   .big_sub
+            beq.w   .big_sub
+            ; Die unteren vier Bits enthalten bei kurzen Paaren
+            ; bereits die Gesamtlaenge einschliesslich Vorzeichen.
+            moveq   #15,d2
+            and.w   d3,d2
+            beq.s   .unsigned_pair
+            add.l   d2,d4
+            move.w  d3,d0
+            asr.w   #8,d0               ; x aus dem oberen Byte
+            ext.l   d0
+            asr.b   #4,d3               ; y aus Bit 7..4
+            extb.l  d3
+            move.l  d0,(a1)+
+            move.l  d3,(a1)+
+            bra.w   .big_loop
+.unsigned_pair:
 
             ; Fast packed hit: extract hlen (d2), x (d0), y (d3) with zero struct loads!
             move.w  d3,d2
@@ -277,153 +293,50 @@ _mp3_huff_big_fast_asm:
             rts
 
 
-; uint32_t mp3_huff_c1_fast_asm(
-;     const uint8_t *buf,        /*  48(sp) */
-;     uint32_t bit_off,          /*  52(sp) */
-;     uint32_t fast_end,         /*  56(sp) */
-;     int32_t *is_cur,           /*  60(sp) */
-;     int32_t *is_end,           /*  64(sp) (&is[572]) */
-;     const MP3HuffEntry *entries,/* 68(sp) */
-;     const int16_t *lut,        /*  72(sp) */
-;     const uint16_t *sub_s,     /*  76(sp) */
-;     const uint16_t *sub_e,     /*  80(sp) */
-;     int32_t **is_out           /*  84(sp) */
-; );
-; _mp3_huff_c1_fast_asm:
-;   Fast-Path fuer den count1-Bereich (Quadrupel v, w, x, y aus {-1, 0, +1}).
-;   Unterstuetzt Tabelle 32 (c1_table==0: 6-Bit-Huffman-LUT + Vorzeichenbits) und
-;   Tabelle 33 (c1_table==1: 4 Bits direkt mit 1->0 und 0->+/-1 je nach Sign-Bit).
+; count1: Tabellen 32/33, maximal sechs Codebits und vier Vorzeichen.
+; a0 = Bitstrom, a1 = Ziel, a2 = letzte erlaubte Startadresse
+; a3 = Praefixtabelle, a4 = 81 Quadrupel, a5 = Ausgabezeiger
+; d4 = Bitposition, d5 = letzte sichere Position, d6 = Schiebeweite
+; d0..d3 = temporaer, e0/e1 = vier dekodierte 32-Bit-Werte
 _mp3_huff_c1_fast_asm:
+            movea.l 4(sp),a0
+            movea.l 16(sp),a1
             movem.l d2-d7/a2-a6,-(sp)
-            movea.l 48(sp),a0           ; buf
-            move.l  52(sp),d4           ; bit_off
-            move.l  56(sp),d5           ; fast_end
-            movea.l 60(sp),a1           ; is_cur
-            movea.l 64(sp),a6           ; is_end (&is[572])
-            movea.l 68(sp),a2           ; entries
-            movea.l 72(sp),a3           ; lut
-
+            move.l  52(sp),d4
+            move.l  56(sp),d5
+            movea.l 64(sp),a2
+            movea.l 68(sp),a3
+            movea.l 72(sp),a4
+            movea.l 76(sp),a5
+            moveq   #22,d6
 .c1_loop:
-            cmpa.l  a6,a1               ; is_cur > &is[572]?
-            bgt.w   .c1_done
-            cmp.l   d5,d4               ; bit_off > fast_end?
-            bhi.w   .c1_done
-
+            cmpa.l  a2,a1
+            bhi.s   .c1_done
+            cmp.l   d5,d4
+            bhi.s   .c1_done
             move.l  d4,d0
             lsr.l   #3,d0
             move.l  (a0,d0.l),d1
             moveq   #7,d2
             and.l   d4,d2
             lsl.l   d2,d1
-
-            move.l  d1,d0
-            moveq   #23,d2
-            lsr.l   d2,d0
-            add.l   d0,d0
-            move.w  (a3,d0.l),d3        ; packed = (hlen<<12)|(ex<<8)
-            bmi.s   .c1_sub
-
-            move.w  d3,d2
-            moveq   #12,d0
-            lsr.w   d0,d2               ; hlen
+            lsr.l   d6,d1               ; 10 Bit inklusive Vorzeichen
+            add.l   d1,d1
+            move.w  (a3,d1.l),d3
+            moveq   #15,d2
+            and.w   d3,d2
+            beq.s   .c1_done            ; kein Fortschritt: zur C-Routine
             add.l   d2,d4
-            lsl.l   d2,d1
-            move.w  d3,d0
-            lsr.w   #8,d0               ; ex in bits 3..0
-            bra.s   .c1_got_ex
-
-.c1_sub:
-            movea.l 76(sp),a4
-            moveq   #0,d2
-            move.w  (a4,d0.l),d2
-            movea.l 80(sp),a4
-            moveq   #0,d3
-            move.w  (a4,d0.l),d3
-            sub.l   d2,d3
-            ble.s   .c1_done
-            subq.l  #1,d3
-            move.l  d2,d0
-            add.l   d0,d0
-            add.l   d0,d2
-            add.l   d2,d2
-            lea     (a2,d2.l),a4
-.c1_sub_loop:
-            moveq   #0,d2
-            move.b  2(a4),d2
-            moveq   #32,d0
-            sub.l   d2,d0
-            move.l  d1,d6
-            lsr.l   d0,d6
-            moveq   #0,d0
-            move.w  (a4),d0
-            cmp.l   d0,d6
-            beq.s   .c1_sub_hit
-            addq.l  #6,a4
-            dbf     d3,.c1_sub_loop
-            bra.s   .c1_done
-
-.c1_sub_hit:
-            add.l   d2,d4
-            lsl.l   d2,d1
-
-.c1_got:
-            move.b  3(a4),d0            ; ex (4-bit mask)
-.c1_got_ex:
-            moveq   #1,d6
-            moveq   #-1,d7
-
-            btst    #3,d0
-            beq.s   .c1_v0
-            tst.l   d1
-            bpl.s   .c1_vp
-            move.l  d7,(a1)+
-            bra.s   .c1_vn
-.c1_vp:     move.l  d6,(a1)+
-.c1_vn:     add.l   d1,d1
-            addq.l  #1,d4
-            bra.s   .c1_w
-.c1_v0:     clr.l   (a1)+
-
-.c1_w:      btst    #2,d0
-            beq.s   .c1_w0
-            tst.l   d1
-            bpl.s   .c1_wp
-            move.l  d7,(a1)+
-            bra.s   .c1_wn
-.c1_wp:     move.l  d6,(a1)+
-.c1_wn:     add.l   d1,d1
-            addq.l  #1,d4
-            bra.s   .c1_x
-.c1_w0:     clr.l   (a1)+
-
-.c1_x:      btst    #1,d0
-            beq.s   .c1_x0
-            tst.l   d1
-            bpl.s   .c1_xp
-            move.l  d7,(a1)+
-            bra.s   .c1_xn
-.c1_xp:     move.l  d6,(a1)+
-.c1_xn:     add.l   d1,d1
-            addq.l  #1,d4
-            bra.s   .c1_y
-.c1_x0:     clr.l   (a1)+
-
-.c1_y:      btst    #0,d0
-            beq.s   .c1_y0
-            tst.l   d1
-            bpl.s   .c1_yp
-            move.l  d7,(a1)+
-            bra.s   .c1_yn
-.c1_yp:     move.l  d6,(a1)+
-.c1_yn:     addq.l  #1,d4
-            bra.w   .c1_loop
-.c1_y0:     clr.l   (a1)+
-            bra.w   .c1_loop
-
+            andi.w  #$fff0,d3           ; Byteoffset 0..1280
+            lea     (a4,d3.w),a6
+            load    (a6)+,e0
+            load    (a6),e1
+            store   e0,(a1)+
+            store   e1,(a1)+
+            bra.s   .c1_loop
 .c1_done:
-            movea.l 84(sp),a5
-            move.l  a1,(a5)             ; *is_out = is_cur
-            move.l  d4,d0               ; return bit_off
+            move.l  a1,(a5)
+            move.l  d4,d0
             movem.l (sp)+,d2-d7/a2-a6
             rts
             end

@@ -3,8 +3,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p build/base build/fast
+gcc -O2 -Wall -fsanitize=undefined,bounds -fno-sanitize-recover=all \
+    -ffunction-sections -Wl,--gc-sections -DMPEGA_LIBRARY_BUILD -Isrc \
+    tests/prefix.c src/mp3_huff_t*.c -o build/prefix
+build/prefix
 git archive 7f23c9f Makefile src | tar -x -C build/base
-cp src/mp2_tables.h src/mp3_huffman_dequant.c src/mp3_huffman.c src/mp3_huff_t21_33.c build/base/src/
+cp src/mp2_tables.h src/mp3_huffman_dequant.c src/mp3_huff_t21_33.c build/base/src/
+# Keep the C caller matched to the legacy count1 assembly ABI.
+git show e3c9b16:src/mp3_huffman.c > build/base/src/mp3_huffman.c
 # The reference keeps its 6-bit lookup and matching assembly.
 sed -i 's/(32 - HUFF_BITS)/26/g' build/base/src/mp3_huffman.c
 cp Makefile build/fast/

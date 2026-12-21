@@ -9,7 +9,7 @@ static void put_bits(uint8_t *buf, unsigned *pos, unsigned value, int width)
     }
 }
 
-static int check(int t, int index, unsigned offset)
+static int check(int t, int index, unsigned offset, unsigned signs)
 {
     const MP3HuffTable *table = mp3_get_huffman_table(t);
     const MP3HuffEntry *e = &table->entries[index];
@@ -26,7 +26,7 @@ static int check(int t, int index, unsigned offset)
             ref[i] += extra;
         }
         if (ref[i]) {
-            int sign = (offset + i) & 1;
+            int sign = (signs >> i) & 1;
             put_bits(buf, &end, sign, 1);
             if (sign) ref[i] = -ref[i];
         }
@@ -36,8 +36,8 @@ static int check(int t, int index, unsigned offset)
     int missing = 0;
     unsigned bits;
     if (table->is_quad)
-        bits = mp3_huff_c1_fast_asm(buf, offset, offset, dst, dst, table->entries,
-            g_huff_packed_lut[t], g_huff_sub_start[t], g_huff_sub_end[t], &next);
+        bits = mp3_huff_c1_fast_asm(buf, offset, offset, dst, dst,
+            count1_prefix[t-32], count1_values, &next);
     else
         bits = mp3_huff_big_fast_asm(buf, offset, offset, dst, dst+2, table->entries,
             g_huff_packed_lut[t], g_huff_sub_start[t], g_huff_sub_end[t],
@@ -54,11 +54,13 @@ int main(void)
         const MP3HuffTable *table = mp3_get_huffman_table(t);
         for (int i = 0; i < table->num_entries; ++i) {
             for (int offset = 0; offset < 8; ++offset) {
-                if (!check(t, i, offset)) {
-                    printf("FAIL table=%d index=%d offset=%d\n", t, i, offset);
-                    return 10;
+                for (int mask = 0; mask < (table->is_quad ? 16 : 4); ++mask) {
+                    if (!check(t, i, offset, mask)) {
+                        printf("FAIL table=%d index=%d offset=%d signs=%d\n", t, i, offset, mask);
+                        return 10;
+                    }
+                    ++tests;
                 }
-                ++tests;
             }
         }
     }

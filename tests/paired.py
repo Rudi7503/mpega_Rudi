@@ -6,15 +6,34 @@ import sys
 
 
 def report(folder):
+    frames = {"audsong.mp2": 1149, "audsong.mp3": 1149,
+              "audtest.mp2": 1149, "audtest.mp3": 1150,
+              "audpulse.mp2": 77, "audpulse.mp3": 78,
+              "audmono.mp2": 56, "audmono.mp3": 57,
+              "audzero.mp2": 84, "audzero.mp3": 85,
+              "audlsf.mp2": 39, "audvbr.mp3": 85}
+    expected = {folder / f"{name}-{mono}.txt" for name in frames
+                for mono in range(1 if name.startswith("audmono") else 2)}
     logs = sorted(folder.glob("aud*.[mM][pP][23]-[01].txt"))
-    if len(logs) != 22 or "diff=0 PASS" not in (folder / "reference.txt").read_text():
+    if set(logs) != expected or "diff=0 PASS" not in (folder / "reference.txt").read_text():
         raise ValueError(f"Incomplete test set in {folder}")
+    timed = {"audsong.mp2", "audsong.mp3"}
+    if folder.name != "speed":
+        timed.add("audtest.mp2")
+        if folder.name != "mp2-centered":
+            timed.add("audtest.mp3")
     for path in logs:
         rows = path.read_text().splitlines()
+        name, mono = path.stem.rsplit("-", 1)
         match = re.fullmatch(r"frames=(\d+) diff=0 PASS", rows[1])
-        if not match or "FAIL" in rows:
+        channels = 1 if name.startswith("audmono") or mono == "1" else 2
+        if (not match or int(match[1]) != frames[name] or "FAIL" in rows
+                or not rows[0].startswith(f"RAM:{name} layer={name[-1]} ")
+                or not rows[0].endswith(f"channels={channels}")):
             raise ValueError(path)
-        if len(rows) == 2:
+        if name not in timed or mono == "1":
+            if len(rows) != 2:
+                raise ValueError(path)
             continue
         if len(rows) != 62:
             raise ValueError(path)

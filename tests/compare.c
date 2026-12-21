@@ -115,11 +115,16 @@ int main(int argc, char **argv)
     ctrl.layer_1_2.force_mono = ctrl.layer_3.force_mono = atoi(argv[3]);
     ctrl.layer_1_2.stereo.quality = ctrl.layer_1_2.mono.quality = 2;
     ctrl.layer_3.stereo.quality = ctrl.layer_3.mono.quality = 2;
+#ifndef REVERSE_OPEN
     libs[0] = OpenLibrary((STRPTR)"RAM:audbase.library",2);
+#endif
 #ifdef RELEASE_TEST
     libs[1] = OpenLibrary((STRPTR)"RAM:mpega.library",2);
 #else
     libs[1] = OpenLibrary((STRPTR)"RAM:audfast.library",2);
+#endif
+#ifdef REVERSE_OPEN
+    libs[0] = OpenLibrary((STRPTR)"RAM:audbase.library",2);
 #endif
     FILE *out = argc > 5 ? fopen(argv[5],"wb") : NULL;
     int ok = expected > 0 && libs[0] && libs[1] && libs[0] != libs[1] &&

@@ -50,6 +50,9 @@ build/audcompare: tests/compare.c src/libraries/mpega.h build/snapshot.o
 build/audrelease: tests/compare.c src/libraries/mpega.h build/snapshot.o
 	$(CC) $(CFLAGS) -Wall -DRELEASE_TEST $< build/snapshot.o -o $@
 
+build/audreverse: tests/compare.c src/libraries/mpega.h build/snapshot.o
+	$(CC) $(CFLAGS) -Wall -DRELEASE_TEST -DREVERSE_OPEN $< build/snapshot.o -o $@
+
 build/audstages: tests/profile.c tests/compare.c src/libraries/mpega.h build/snapshot.o
 	$(CC) $(CFLAGS) -Wall $< build/snapshot.o -o $@
 

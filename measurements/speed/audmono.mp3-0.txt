@@ -1,0 +1,2 @@
+RAM:audmono.mp3 layer=3 rate=32000 channels=1
+frames=57 diff=0 PASS

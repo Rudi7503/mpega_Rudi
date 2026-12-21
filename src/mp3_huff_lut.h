@@ -3,12 +3,36 @@
 
 #include <stdint.h>
 
-/* The assembly lookup uses the same prefix width. A packed entry uses
-   four length bits, four x bits and four y bits. Only 0xffff is a miss. */
+/* Big pairs: 0xffff = subtable. A nonzero low nibble otherwise
+   contains the total length, with signed x (byte) and y (nibble).
+   Zero low nibble retains the unsigned hlen/x/y format for escapes. */
 enum { HUFF_BITS = 9, HUFF_SIZE = 1 << HUFF_BITS };
 static int16_t g_huff_lut[34][HUFF_SIZE];
 static int16_t g_huff_packed_lut[34][HUFF_SIZE];
 static uint16_t g_huff_sub_start[34][HUFF_SIZE], g_huff_sub_end[34][HUFF_SIZE];
+/* Each count1 prefix maps to a byte offset (multiple of 16) and
+   the number of bits consumed, including signs. Four trits give 81 quads. */
+static uint16_t count1_prefix[2][1024];
+static int32_t count1_values[81][4];
+
+static void init_count1(int t, const MP3HuffEntry *e)
+{
+    int suffix = 10 - e->hlen;
+    for (int c = 0; c < (1 << suffix); ++c) {
+        int left = suffix, index = 0;
+        int32_t quad[4];
+        for (int j = 0; j < 4; ++j) {
+            int value = 0;
+            if (e->x & (8 >> j))
+                value = (c & (1 << --left)) ? -1 : 1;
+            index = 3*index + value + 1;
+            quad[j] = value;
+        }
+        for (int j = 0; j < 4; ++j) count1_values[index][j] = quad[j];
+        count1_prefix[t-32][(e->code << suffix) | c] = 16*index + (10-left);
+    }
+}
+
 static int g_huff_lut_ready = 0;
 
 static void init_huff_fast_lut(void)
@@ -27,6 +51,7 @@ static void init_huff_fast_lut(void)
             int hlen = tbl->entries[idx].hlen;
             uint32_t code = tbl->entries[idx].code;
             if (hlen == 0) continue;
+            if (t >= 32) init_count1(t, &tbl->entries[idx]);
             if (hlen <= HUFF_BITS) {
                 int sh = HUFF_BITS - hlen;
                 int base = (int)(code << sh);
@@ -34,7 +59,17 @@ static void init_huff_fast_lut(void)
                 int16_t packed = (int16_t)((hlen << 12) | ((tbl->entries[idx].x & 15) << 8) | ((tbl->entries[idx].y & 15) << 4));
                 for (int c = 0; c < cnt; c++) {
                     g_huff_lut[t][base + c] = (int16_t)idx;
-                    g_huff_packed_lut[t][base + c] = packed;
+                    int x = tbl->entries[idx].x, y = tbl->entries[idx].y;
+                    int signs = (x != 0) + (y != 0);
+                    if (t < 32 && y <= 7 && !(tbl->linbits && x == 15) && sh >= signs) {
+                        int left = sh;
+                        if (x && (c & (1 << --left))) x = -x;
+                        if (y && (c & (1 << --left))) y = -y;
+                        g_huff_packed_lut[t][base+c] =
+                            (int16_t)(((x & 255) << 8) | ((y & 15) << 4) | (hlen+signs));
+                    } else {
+                        g_huff_packed_lut[t][base+c] = packed;
+                    }
                 }
             } else {
                 int p = (int)(code >> (hlen - HUFF_BITS));
