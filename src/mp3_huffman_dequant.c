@@ -206,7 +206,7 @@ static inline int32_t dequant_val_q18_int(int32_t v, int qexp)
     return (v < 0) ? -q : q;
 }
 
-void dequantize_samples_q18(const int32_t is[576], int32_t xr_q18[576], const GranuleInfo *gi, int nz_end)
+int dequantize_samples_q18(const int32_t is[576], int32_t xr_q18[576], const GranuleInfo *gi, int nz_end)
 {
     static const int32_t ca_q31[8] = {
         -1104871222, -1013036689, -672972959, -390655622,
@@ -279,7 +279,7 @@ void dequantize_samples_q18(const int32_t is[576], int32_t xr_q18[576], const Gr
 #endif
         /* Huffman liefert nur [0,nz_end). Das Ziel ist bereits genullt.
            Die Grenze gilt vor dem Umsortieren, nicht fuer den Zielindex. */
-        int i = 0;
+        int i = 0, reordered_end = 0;
         for (int sfb = 0; sfb < 13 && i < nz_end; ++sfb) {
             int start = sf_s_table[sfb];
             int width = sf_s_table[sfb + 1] - start;
@@ -294,7 +294,11 @@ void dequantize_samples_q18(const int32_t is[576], int32_t xr_q18[576], const Gr
                     if (v) xr_q18[dst] = dequant_val_q18_int(v, q);
                 }
             }
+            /* Das letzte gelesene Band kann nach dem Umsortieren bis
+               zu seinem Ende reichen, auch wenn nur Fenster 0 belegt ist. */
+            reordered_end = 3 * sf_s_table[sfb + 1];
         }
+        nz_end = reordered_end;
     }
 
     if (!(gi->window_switching_flag && gi->block_type == 2 && !gi->mixed_block_flag)) {
@@ -316,4 +320,5 @@ void dequantize_samples_q18(const int32_t is[576], int32_t xr_q18[576], const Gr
         }
 #endif
     }
+    return nz_end;
 }

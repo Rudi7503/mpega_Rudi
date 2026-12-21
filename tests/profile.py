@@ -42,8 +42,8 @@ def instrument(file, ranges):
 
 instrument("mpega_lib.c", [
     (0, "MP3SideInfo *side_info =", "for (int gr = 0;"),
-    (1, "nz_end_ch[ch] = huffman_decode_granule", "dequantize_samples_q18("),
-    (2, "dequantize_samples_q18(", "\n        }"),
+    (1, "nz_end_ch[ch] = huffman_decode_granule", "nz_end_ch[ch] = dequantize_samples_q18("),
+    (2, "nz_end_ch[ch] = dequantize_samples_q18(", "\n        }"),
     (3, "mp3_ms_stereo_mac(ist->", "\n        }"),
 ])
 instrument("mp3_synth.c", [

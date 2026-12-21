@@ -17,6 +17,8 @@ git archive 7f23c9f Makefile src | tar -x -C build/base
 cp src/mp2_tables.h src/mp3_huff_t21_33.c build/base/src/
 # Full 576-line short-block loop, before the sparse optimization.
 git show 8967afd:src/mp3_huffman_dequant.c > build/base/src/mp3_huffman_dequant.c
+# Independent reference: cover all reordered lines for short blocks.
+sed -i '/dequantize_samples_q18(ist->is_samples/a\            if (gi.block_type == 2) nz_end_ch[ch] = 576;' build/base/src/mpega_lib.c
 # Keep the C caller matched to the legacy count1 assembly ABI.
 git show e3c9b16:src/mp3_huffman.c > build/base/src/mp3_huffman.c
 # Apply the same two-codebook correction to the historical comparison build.

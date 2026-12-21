@@ -476,7 +476,7 @@ LONG LIB_MPEGA_decode_frame(REG(a6, struct PrivateBase *pb), REG(a0, MPEGA_STREA
                        sizeof(gi->scalefac_l));
             }
             nz_end_ch[ch] = huffman_decode_granule(&br, gi, ist->is_samples);
-            dequantize_samples_q18(ist->is_samples, ist->xr_q18[ch], gi, nz_end_ch[ch]);
+            nz_end_ch[ch] = dequantize_samples_q18(ist->is_samples, ist->xr_q18[ch], gi, nz_end_ch[ch]);
         }
 
         if (hdr.channels == 2 && hdr.channel_mode == 1 && (hdr.mode_extension & 2)) {

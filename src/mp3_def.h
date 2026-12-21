@@ -85,7 +85,8 @@ int  mp3_parse_side_info(BitStream *bs, const MP3Header *hdr, MP3SideInfo *si);
 
 int  huffman_decode_granule(BitReader *br, GranuleInfo *gi, int32_t is[576]);
 void dequantize_samples(const int32_t is[576], float xr[576], const GranuleInfo *gi);
-void dequantize_samples_q18(const int32_t is[576], int32_t xr_q18[576], const GranuleInfo *gi, int nz_end);
+/* Return the exclusive spectral bound AFTER short-window reordering. */
+int dequantize_samples_q18(const int32_t is[576], int32_t xr_q18[576], const GranuleInfo *gi, int nz_end);
 
 void mp3_synthesize_granule(float in[32][18], int16_t *pcm_out, int channels);
 void mp3_synthesize_granule_bt(float in[32][18], int16_t *pcm_out, int channels, int block_type, int mixed_block_flag);

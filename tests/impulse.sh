@@ -6,8 +6,11 @@ out=build/impulse
 mkdir -p "$out"
 git show 8967afd:src/mp3_huffman_dequant.c > "$out/full.c"
 git show 8967afd:src/mp3_huffman.c > "$out/old.c"
+git show 8967afd:src/mp3_def.h > "$out/mp3_def.h"
 probe() {
-    gcc -O2 -Wall -fsanitize=undefined,bounds -fno-sanitize-recover=all -Isrc \
+    local headers=src
+    if [[ $1 != sparse ]]; then headers=$out; fi
+    gcc -I"$headers" -O2 -Wall -fsanitize=undefined,bounds -fno-sanitize-recover=all -Isrc \
         tests/spectrum.c src/mp3_reader.c "$2" src/mp3_huff_t*.c \
         "$3" src/mp3_pow43*.c -lm -o "$out/$1"
 }

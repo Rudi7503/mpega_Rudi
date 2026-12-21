@@ -11,7 +11,7 @@ Die 78 Frames von `audpulse.mp3` wurden mit dem C-Decoder bis zum Q18-Spektrum d
 | 8967afd | 18,3265 | 4117,552 | +4117,552 |
 | Korrektur und verkürzte Schleife | 0,4260 | 17,848 | +8,724 |
 
-Die frühere [Hardwaremessung](README.md) mit 4082 LSB Spitzenfehler nutzt die Festkommasynthese. Die neue AMMX-Ausgabe, ihre Restabweichung und die Laufzeit auf dem A6000 sind noch offen. Die ausgelieferten Bibliotheken bleiben auf dem vorherigen Stand.
+Die frühere [Hardwaremessung](README.md) mit 4082 LSB Spitzenfehler nutzt die Festkommasynthese. Der [anschließende A6000-Test](impulse-hw/README.md) zeigt eine zweite Fehlerursache und die verbleibende Abweichung der Festkommasynthese.
 
 ## Kurzblock-Dequantisierung
 

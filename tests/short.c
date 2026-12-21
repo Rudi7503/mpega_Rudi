@@ -20,7 +20,9 @@ int main(void)
             for (int i = 0; i < n; ++i) input[i] = i%31 - 15;
             dequantize_samples_q18(input, ref, &gi, 576);
             for (int i = n; i < 576; ++i) input[i] = 77;
-            dequantize_samples_q18(input, out, &gi, n);
+            int end = dequantize_samples_q18(input, out, &gi, n);
+            if (end < 0 || end > 576 || (rate == 0 && n == 348 && end != 408)) return 2;
+            for (int j = end; j < 576; ++j) if (ref[j]) return 3;
             if (memcmp(ref, out, sizeof out)) {
                 printf("FAIL rate=%d cut=%d\n", rate, n);
                 return 1;

@@ -503,7 +503,7 @@ static void process_mp3_file(const char *input_path, const char *output_wav_path
                                 memcpy(s_scalefac_l[ch], gi.scalefac_l, sizeof(gi.scalefac_l));
                             }
 #ifdef __AMIGA__
-                            dequantize_samples_q18(is_samples, g_xr_q18[ch], &gi, nz_end_ch[ch]);
+                            nz_end_ch[ch] = dequantize_samples_q18(is_samples, g_xr_q18[ch], &gi, nz_end_ch[ch]);
 #else
                             dequantize_samples(is_samples, g_xr_ch[ch], &gi);
 #endif
