@@ -6,7 +6,7 @@ Bei der MP3-Impulsfolge lag die größte verbleibende Abweichung [nach den beide
 
 Für ungerade Taps wird das Vorzeichen des Koeffizienten beim Tabellenaufbau umgekehrt. PSUBW zieht das obere Produktwort ab. Damit wird aus floor(x) für diese Taps −floor(−x) = ceil(x). Gerade Taps bleiben unverändert. Die Richtung der Rundung wechselt, exakte Produkte einschließlich null bleiben exakt. Die Koeffizienten sind auf ±32767 begrenzt. Es gibt keine zusätzliche Instruktion pro Tap. Dies ist keine Rundung jedes einzelnen Produkts auf den nächsten Wert.
 
-[IMDCT36](../../src/mp3_imdct_ammx.s) und [DCT32 mit expandierten Makros](../../docs/mp3_filterbank_18_ammx.s) zeigen die vollständigen Folgen. Die Lesefassung erzeugt mit vasm -Fbin -m68080 -opt-speed denselben Code wie die Makrofassung.
+[IMDCT36](https://github.com/Rudi7503/mpega_Rudi/blob/9d6d252/src/mp3_imdct_ammx.s) und [DCT32 mit expandierten Makros](https://github.com/Rudi7503/mpega_Rudi/blob/9d6d252/docs/mp3_filterbank_18_ammx.s) zeigen die vollständigen Folgen. Die Lesefassung erzeugt mit vasm -Fbin -m68080 -opt-speed denselben Code wie die Makrofassung.
 
 ## Hardwareausgabe gegen FFmpeg
 

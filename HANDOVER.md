@@ -1,3 +1,5 @@
+> Historische Übergabe. Den aktuellen Stand der Library und der Messungen zeigt die [Projektübersicht](README.md).
+
 # Übergabeprotokoll – Apollo 68080 / AMMX MP3-Decoder (`mp3_decoder`)
 
 **Stand:** 21.11.2026, 21:48 Uhr  

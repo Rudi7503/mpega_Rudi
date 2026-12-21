@@ -15,7 +15,7 @@ Verglichen wurden die RAM-Bibliotheken A (9d6d252, interner Name audbase.library
 
 ## Festkommarechnung und Überlaufschutz
 
-Die [kommentierte Filterbank ohne Makros](../../docs/mp3_filterbank_18_ammx.s) erzeugt unter vasm mit -Fbin -m68080 -opt-speed denselben Code wie die [Makrofassung](../../src/mp3_dct32_ammx.s). Die DCT bleibt unverändert. Im Fenster kommen zuerst die Taps 6, 7, 8 und 9 in Q14. Die übrigen zwölf passen in Q16. Der erste Tap startet die Summe direkt. Die vier inneren Produkte werden mit umgekehrtem Vorzeichen kombiniert und anschließend mit −4 multipliziert. Dadurch kann der Zeiger ab Tap 6 ohne Sonderfälle umlaufen.
+Die [kommentierte Filterbank ohne Makros](https://github.com/Rudi7503/mpega_Rudi/blob/ed86bf8/docs/mp3_filterbank_18_ammx.s) erzeugt unter vasm mit -Fbin -m68080 -opt-speed denselben Code wie die [Makrofassung](https://github.com/Rudi7503/mpega_Rudi/blob/ed86bf8/src/mp3_dct32_ammx.s). Die DCT bleibt unverändert. Im Fenster kommen zuerst die Taps 6, 7, 8 und 9 in Q14. Die übrigen zwölf passen in Q16. Der erste Tap startet die Summe direkt. Die vier inneren Produkte werden mit umgekehrtem Vorzeichen kombiniert und anschließend mit −4 multipliziert. Dadurch kann der Zeiger ab Tap 6 ohne Sonderfälle umlaufen.
 
 Für jeden der 32 Ausgabewerte prüft [tests/window.py](../../tests/window.py) die Summe der oberen Betragsgrenzen für alle möglichen 16-Bit-Ringwerte. Bei ganzzahligem Koeffizienten k kann PMULH höchstens ceil(|k|/2) beitragen.
 

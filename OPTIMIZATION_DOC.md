@@ -1,94 +1,51 @@
-# `mpega_Rudi.library` – Optimierungs-Dokumentation (Apollo 68080 MAC + AMMX)
+# MP2- und MP3-Optimierungen auf dem A6000
 
-Dieses Dokument beschreibt die Architektur, die eingesetzten **68080-EMAC- und AMMX-Optimierungen**, die Implementierung als **AmigaOS Shared Library (`mpega.library` / `mpega_Rudi.library`)** sowie die auf dem **Apollo A6000 (Core 12900 @ 99 MHz)** gemessenen Geschwindigkeits- und Qualitätswerte.
+Stand 21.12.2026 · [Library und Build](README.md) · [Messreihen](measurements/README.md) · [Plan](docs/optimierungsplan-a6000.md)
 
----
+## Wo die Rechenzeit bleibt
 
-## 1. Übersicht der Optimierungen nach Pipeline-Stufe
+Im [Musikprofil nach der Q16-Änderung](measurements/q16/after/summary.txt) benötigt die Synthese 55,16 % der MP2-Zeit und 36,09 % der MP3-Zeit. Bei MP2 folgen 42,22 % für das Entpacken. Bei MP3 entfallen 23,17 % auf die IMDCT, 16,48 % auf Dequantisierung und Antialiasing sowie 15,98 % auf Huffman.
 
-### 1.1 Polyphase-Synthesefilterbank & 100%-AMMX-DCT32 (`src/mp3_dct32_ammx.s`, `src/mp3_dct32_mac.s`)
-Die Polyphase-Synthesefilterbank ist der rechenintensivste Teil sowohl von **MP3 (Layer III)** als auch von **MP2 (Layer II)**.
-- **Fused 18-Step-Loop (`_mp3_filterbank_18_ammx`):**
-  Alle 18 Zeitschritte einer Granule (bzw. eines MP2-Halbrahmens) laufen in einer einzigen Assembler-Schleife ohne Funktionsaufruf-Overhead.
-- **100%-AMMX-Butterfly + `vperm`-Splatting + `pminsw`/`pmaxsw`-Output (`src/mp3_dct32_ammx.s`, `src/mp3_synth.c`):**
-  `time_samples` wird direkt als gepacktes `int16_t` `Q12` (`1152` statt `2304` Bytes) übergeben. Dadurch läuft bereits der komplette Butterfly 1+2 zu 100 % in AMMX über **Hardware-`BFLYw`** (`dc.w $fe09,$8c1d` etc. ohne `asr.l`, ohne `dbra.l` und ohne Stack-Roundtrip), `ev_e`/`ev_o` bleiben direkt in `e12..e15`, und die 32-Sample-Ausgabe (`channels == 1`) nutzt direkt `pminsw`/`pmaxsw` + `8× MULLW (* 64)` (`dc.w $fecb,$001b..$771b`) + `store` ohne Stack-Umweg.
-- **16-E-Register-Parallel-Windowing (AMMX):**
-  Das 512-Tap-Polyphase-Fenster (`D_q14` × Ringpuffer `V_delay`) wird direkt über **16 AMMX-64-Bit-Register (`e0..e15`)** in 8 parallelen Chunks verarbeitet. Dadurch entfallen Zwischenkopien (`U[512]`) und der Durchsatz der gesamten Filterbank steigt massiv.
-- **Zero-Copy-Ringpuffer (`V_delay`):**
-  `V_pos` wird rückwärts um 64 Positionen (`(vp - 64) & 1023`) weitergeschaltet, statt Speicher zu verschieben.
+Innerhalb der Filterbank kosten die zwölf Q16-Taps 40,90 % bei MP2 und 41,77 % bei MP3. Die DCT32 beansprucht 32,56 % bzw. 31,27 %. Die Anteile beziehen sich auf die Filterbank. Für die gesamte MP3-Decodierung ergeben sich für Q16 näherungsweise 0,3609 × 0,4177 ≈ 15,1 %. Die instrumentierten Teilmessungen dienen der Priorisierung. Die Freigabe erfolgt am vollständigen Decoder ohne Profilzähler im Rechenkern.
 
-### 1.2 IMDCT, Stereo & Antialiasing (`src/mp3_imdct_ammx.s`, `src/mp3_imdct_mac.s`)
-- **`_mp3_imdct36_all_ammx` (4-wide AMMX `IMDCT36` mit `vperm`-Splatting & branchfreiem Windowing):**
-  Verarbeitet alle aktiven Subbänder einer Granule in einem einzigen ASM-Aufruf mit 6/12/18-Tap-Zero-Tail-Skip und branchfreier Auto-Skalierung (`eor.l` + `or.l`, `sh_in = 4/6/8`). Die Kosinus-Matrix-Multiplikation läuft 4-fach parallel über `vperm`-Splatting (2/3/5 Durchläufe statt 6/12/18) + AMMX `pmulh` + `paddw` in `e8..e12`, gefolgt von branchfreiem 32-Bit-`MACL`-Windowing (getrennte `even`/`odd`-Schleifen) und direkter `int16_t`-`Q12`-Ausgabe.
-- **`_mp3_imdct12_mac`:**
-  68080-MAC-beschleunigte 12-Punkt-IMDCT für Short Blocks (`block_type == 2`).
-- **`_mp3_ms_stereo_mac` & `_mp3_antialias_mac`:**
-  68080-MAC-Routinen für Mid/Side-Stereo-Rekonstruktion und Butterfly-Antialiasing zwischen benachbarten Subbändern.
+## Vom Bitstrom zur Synthese
 
-### 1.3 Huffman-Dekodierung (`src/mp3_huffman_asm.s`, `src/mp3_huff_lut.h`)
-- **Gepackte 16-Bit-Lookup-Tabelle (`g_huff_packed_lut`):**
-  Kompakte Cache-freundliche LUT für schnelle `big_values`- und `count1`-Dekodierung ohne tiefe Baum-Traversierung im Hot-Path.
-- **Assembler-Fast-Paths (`_mp3_huff_big_fast_asm`, `_mp3_huff_c1_fast_asm`):**
-  Direkter Bitstream-Reader in 68k-Registern zur Minimierung von Speicherzugriffen und Verzweigungen.
+- [MP2](src/mp2_decode.c) verarbeitet aktive Bänder und vorberechnete Gruppencodes. Unabhängige Kanäle liefern direkt Q12. Gemeinsame Stereobänder behalten getrennte Skalenfaktoren. Der Mono-Mix mittelt mit Q16-Präzision vor der Reduktion.
+- [MP3-Huffman](src/mp3_huffman.c) nutzt eine 9-Bit-Tabelle mit vorzeichenbehafteten Treffern. Der [kombinierte Pfad](src/mp3_huffman_dequant.c) und die [Synthese](src/mp3_synth.c) vermeiden unnötige Arbeit in inaktiven Bereichen.
+- Die [IMDCT36](src/mp3_imdct_ammx.s) prüft beim Packen den Wertebereich für Q14 und weicht bei Bedarf auf Q12 oder Q10 aus. Der letzte aktive Sechserblock begrenzt die Arbeit auf 6, 12 oder 18 Eingänge. Fünf Summen beginnen direkt mit dem ersten Produkt. Beim Überlappen und Fenstern kommt MACL zum Einsatz.
 
-### 1.4 Dequantisierung ohne `libm`/FPU-Abhängigkeit (`src/mp3_dequant_asm.s`, `src/mp3_pow43_q12.c`, `src/mp3_huffman_dequant.c`)
-- **100 % Integer-Dequantisierung in 68080-ASM (`_mp3_dequant_long_all_asm`):**
-  Verarbeitet alle 22 Scalefactor-Bänder eines Long-Blocks in einem einzigen ASM-Aufruf per `mulu.l` (32×32→64 Bit) gegen die vorberechnete `32 KB`-Tabelle `mp3_pow43_q12[8192]` (`v^(4/3)` in Q12) — komplett ohne `68881`-FPU-Divisionen, ohne `float`-Casts und ohne vorheriges `memset`. Short-/Mixed-Blocks nutzen `dequant_val_q18_int` ohne Division/Modulo (`freq_idx / 6`, `% 6`).
+## Gemeinsame Filterbank
 
-### 1.5 AMMX-Speicherroutinen & Zero-Copy-Bitstream (`src/mp3_mem_asm.s`, `src/mpega_lib.c`, `src/mp3_reader.c`)
-- **68080 AMMX `memcpy` / `memmove` / `memset` (`src/mp3_mem_asm.s`):**
-  Ersetzt die Byte-für-Byte-C-Schleifen durch 64-Bit-AMMX-`load`/`store` (32 Bytes pro Iteration) plus `move.l`-Restverarbeitung.
-- **Zero-Copy-Frame-Read & `FAST_BITS`:**
-  `read_next_frame_ptr` in `src/mpega_lib.c` liest direkt aus `in_buf` ohne `memcpy(frame_buf, ...)` im Normalfall; `scalefac_l` wird zwischen `gr=0` und `gr=1` nur kopiert, wenn `scfsi != 0`. `mp3_parse_side_info` in `src/mp3_reader.c` nutzt einen lokalen 32-Bit-Register-Bitreader (`FAST_BITS`) statt ~45 `get_bits()`-Aufrufen pro Frame.
-- **1-Branch-`.fb_out_mono` (`src/mp3_dct32_mac.s`):**
-  Unsignierter 16-Bit-Range-Check (`(val + 512) > 1023`) mit `asl.w #6` und `(a0)+`-Ausgabe ohne `ext.l` und ohne `adda.l`-Stride-Addition.
-- **AMMX-Zeroing (`_mp3_zero_ammx`):**
-  Nullt `time_samples_q16` (2304 Bytes) in `src/mp3_synth.c` über `store e0,(a0)+`.
+[Assemblerquelle](src/mp3_dct32_ammx.s) · [Kommentierter Code ohne Makros](docs/mp3_filterbank_18_ammx.s) · [C-Referenz](tests/filterbank.c)
 
-### 1.6 MPEG-1/2 Layer II (MP2) (`src/mp2_decode.c`, `src/mp2_tables.h`, `src/mp3_reader.c`)
-- **Vollständiger ISO/IEC 11172-3 & 13818-3 Layer-II-Decoder:**
-  Unterstützt alle 5 Standard-Bit-Allocation-Tabellen (MPEG-1 B.2a–d und MPEG-2 LSF B.1), `scfsi`, `scalefactor`, grouped (3/5/9-Level) und ungrouped Samples, Joint Stereo Intensity sowie Mono-Downmix.
-- **Direkte Anbindung an die Filterbank:**
-  Die 36 dequantisierten Subband-Samples in Q16 (`MP3SynthState.mp2_subband`, ohne Belastung des AmigaOS-Task-Stacks allokiert) werden direkt als 2×18 Zeitschritte an `mp3_synth_filterbank_18_ctx` → `_mp3_filterbank_18_asm` übergeben.
+Pro Aufruf verarbeitet die Routine 18 Zeitschritte eines Kanals. Die DCT32 zerlegt 32 Q12-Werte in gerade und ungerade Anteile und kombiniert sie mit PADDW und PSUBW. Der Ring fasst 1.024 Wörter pro Kanal.
 
-### 1.6 AmigaOS Shared Library & Audio (`src/mpega_lib.c`, `src/audio_arne.c`)
-- **Stand-Alone `mpega.library` (`-nostartfiles -fno-defer-pop -fno-builtin`):**
-  Reine Exec-Library ohne `libnix`/`ixemul`-Startup (`RomTag`, `LibVectors`, `AllocVec` für `InternalStream`, eigene `lib_memmove` sowie Unterstützung für `bs_access`-Hooks und `dos.library`-I/O). Kompatibel zu `mpega.library 2.4` (u. a. für **AmigaAMP**, **VaMP3** und **RiVA AMMX**).
-- **Interrupt-getriebene ARNE-16-Bit-Audioausgabe (`src/audio_arne.c`):**
-  Für den Standalone-Testbench (`mp3_testbench`) synchronisiert über `AddIntServer` + `Wait` (Interrupt-Level `0x0004`) für knackfreie Wiedergabe.
+| Register | Aufgabe während der Fensterung |
+|---|---|
+| a5, a6, d7 | Eingang, Ausgang und Zeitschleife |
+| d0, d3, d5 | Ringposition in Bytes, nächster Offset relativ zu a2 und Maske 2047 |
+| d1, d2 | Wechselnde Schritte von 192 und 64 Bytes |
+| E8–E15 | Acht Vektoren mit je vier Teilsummen |
+| E16–E23 | Die gerade erzeugten 32 Ringwörter für Tap 0 |
 
----
+1. Für Tap `i` und Ausgang `j` gilt der Wortindex `(pos + 64*i + 32*(i&1) + j) & 1023`. Die Stores bleiben für spätere Zeitschritte erforderlich.
+2. Die inneren Taps 6 bis 9 arbeiten mit negierten Q14-Koeffizienten. Vor der Multiplikation mit −4 wird auf ±4096 begrenzt.
+3. Die Q16-Taps folgen in der Reihenfolge 10 bis 15 und 0 bis 5. Das Vorzeichen folgt `(i & 2) ? -1 : 1`. PMULH liefert das hohe Wort jedes vorzeichenbehafteten Produkts. PADDW addiert mit 16 Bit. Ein MACL mit späterer gemeinsamer Verschiebung würde die verworfenen Bits anders behandeln.
+4. Tap 0 liest E16–E23 direkt. Währenddessen entsteht die Adresse für Tap 1 aus `(d0 + 192) & 2047`. Pro Stereo-Musiktest entfallen 1.149 × 36 × 2 × 8 = 661.824 LOAD-Befehle. Die Zahl der Buszugriffe bleibt unbekannt.
+5. Der planare Library-Pfad begrenzt auf −2048 bis 2047, skaliert mit MULLW um Faktor 16 und speichert acht Vektoren. Damit liegt PCM zwischen −32768 und 32752. Der Pfad mit größerem Ausgabeabstand begrenzt nach dem Verschieben.
 
-## 2. Build-Einstellungen (`Makefile`)
+## Reproduzieren
 
-- **C-Compiler (`m68k-amigaos-gcc` 6.50):**  
-  `-O2 -m68020 -m68881 -ffast-math -fomit-frame-pointer -noixemul -Isrc`  
-  *(Für `mpega.library` zusätzlich: `-nostartfiles -fno-defer-pop -fno-builtin -DMPEGA_LIBRARY_BUILD`)*
-- **Assembler (`vasmm68k_mot`):**  
-  `-Fhunk -m68080 -opt-speed`
+C mit GCC 6.5 für 68020/68881 bauen (`-O2 -m68020 -m68881 -ffast-math -fomit-frame-pointer -noixemul` plus Library-Optionen), Assembler mit vasm `-Fhunk -m68080 -opt-speed`. Für diesen GCC kein `-m68080 -O2` bei C verwenden.
 
----
+```sh
+bash tests/build-q16.sh --profiles
+python3 tests/dual.py measurements/q16
+python3 tests/q16.py
+python3 tests/profile_report.py measurements/q16/after
+python3 tests/gap2.py --compact
+```
 
-## 3. Gemessene Ergebnisse auf dem Apollo A6000 (Core 12900 @ 99 MHz)
+Der Build braucht die Git-Historie für den Vergleich mit `64a20dd`. Die Python-Befehle werten gespeicherte Protokolle aus. Für neue Zeitmessungen werden die lokalen Musikclips und die Zielhardware benötigt.
 
-### MP3 (`RAM:bench_test.mp3`, 1580 Frames / 41.273 s, 128 kbps, 44.1 kHz Stereo)
-| Decoder | Laufzeit (`mpegabench`) | Echtzeit-Faktor | FPS |
-| :--- | :--- | :--- | :--- |
-| `LIBS:mpega.library 2.4` (13.9.99, `68020/30`) | `7860 ms` (`393 ticks`) | `5.25x` | `201.02 FPS` |
-| **`mpega_Rudi.library` (`68080 MAC+AMMX`)** | **`1880 ms` (`94 ticks`, best of 3)** | **`21.95x`** | **`840.43 FPS`** |
-
-- **PCM-Qualität (200 Frames vs. Host-Float-C-Referenz `ref.wav`):**
-  - `Corr`: **`0.999386`**
-  - `RMSDiff`: **`108.91`** (von 32767)
-  - `MaxDiff`: **`493`**
-
-### MP2 (`RAM:bench_test.mp2`, 1000 Frames / 26.122 s, 192 kbps, 44.1 kHz Stereo)
-| Decoder | Laufzeit (`mpegabench`) | Echtzeit-Faktor | FPS |
-| :--- | :--- | :--- | :--- |
-| `LIBS:mpega.library 2.4` (13.9.99, `68020/30`) | `3360 ms` (`168 ticks`) | `7.77x` | `297.62 FPS` |
-| **`mpega_Rudi.library` (`68080 MAC+AMMX`)** | **`2020 ms` (`101 ticks`)** | **`12.93x`** | **`495.05 FPS`** |
-
-- **PCM-Qualität (200 Frames vs. Host-Float-C-Referenz `host_mp2.wav`):**
-  - `Corr`: **`0.999344`**
-  - `RMSDiff`: **`93.82`** (von 32767)
-  - `MaxDiff`: **`398`**
+Der [frühere Bericht](https://github.com/Rudi7503/mpega_Rudi/blob/7f3c67c/OPTIMIZATION_DOC.md) verwendete BFLYw und einen anderen Datenstrom. Seine 21,95× aus dem besten von drei Läufen sind mit dem heutigen Median nicht direkt vergleichbar.

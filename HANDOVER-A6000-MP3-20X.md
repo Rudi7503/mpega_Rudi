@@ -1,3 +1,5 @@
+> Historische Übergabe. Den aktuellen Stand der Library und der Messungen zeigt die [Projektübersicht](README.md).
+
 # Übergabe-Protokoll: `mpega.library` / `mpega_Rudi.library` auf Apollo A6000 (68080 MAC+AMMX)
 
 **Stand:** 2026-12-15 · **Git-Branch:** `main` (Commit `07f84bb`) · **Projektpfad:** `D:\programmier_ordner\Apollocrossdev_windows\mp3_decoder`

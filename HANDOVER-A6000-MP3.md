@@ -1,3 +1,5 @@
+> Historische Übergabe. Den aktuellen Stand der Library und der Messungen zeigt die [Projektübersicht](README.md).
+
 # MP3-Übergabe für den A6000
 
 Stand 13. Dezember 2026. Aktives Projekt ist `D:/programmier_ordner/Apollocrossdev_windows/mp3_decoder`. Die vorhandene HANDOVER.md dokumentiert den älteren Stand auf der Vampire V4. Dieses Dokument ergänzt den neuen Zielrechner. Hurrican dient als Hardware- und Messreferenz.

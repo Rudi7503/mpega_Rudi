@@ -1,6 +1,6 @@
 # Ringadresse während der Fensterung vorberechnen
 
-Auf dem A6000 UniCorn, Core 12900 bei 99 MHz, vergleicht A den Code aus 1f2f8d5 als audbase.library mit B als mpega.library. SHA-256 von B ist `b8df662d5c3affd243ae8b03f2e40a7cc908a18e4f0b6fd08653733412d4c11f`. Die [kommentierte Fassung](../../docs/mp3_filterbank_18_ammx.s) erzeugt unter gleichem Dateinamen mit vasm 2.0f dasselbe Objekt wie der Makroquelltext.
+Auf dem A6000 UniCorn, Core 12900 bei 99 MHz, vergleicht A den Code aus 1f2f8d5 als audbase.library mit B als mpega.library. SHA-256 von B ist `b8df662d5c3affd243ae8b03f2e40a7cc908a18e4f0b6fd08653733412d4c11f`. Die [kommentierte Fassung](https://github.com/Rudi7503/mpega_Rudi/blob/4670d0c/docs/mp3_filterbank_18_ammx.s) erzeugt unter gleichem Dateinamen mit vasm 2.0f dasselbe Objekt wie der Makroquelltext.
 
 Das Register d3 enthält den Offset für den nächsten Block, während a0 noch die aktuellen Werte liest. Nach dem letzten LOAD ist a0 frei für die nächste Adresse. Die Sprungweiten 192 und 64 Byte bleiben in d1 und d2. Der letzte Block berechnet keine Folgeadresse. Koeffizienten, Reihenfolge der Produkte und Rundung bleiben gleich.
 
