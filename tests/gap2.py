@@ -1,4 +1,5 @@
 """Check Q16 addresses, sample ages and coefficient signs for distance two."""
+import argparse
 from pathlib import Path
 import pcmstep
 
@@ -39,11 +40,15 @@ def check(initial):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--compact", action="store_true", help="check the two compact loop variants")
+    args = parser.parse_args()
     for start in range(0, 1024, 64):
         check(start)
     print("16 ring positions x 16 window pairs, 8 reusable Q16 taps each PASS")
     pcmstep.root = Path("measurements")
-    for candidate in ("gap2", "gapstream"):
+    variants = ("compact", "small") if args.compact else ("gap2", "gapstream")
+    for candidate in variants:
         for tool in ("audrelease", "audreverse"):
             print(tool)
             pcmstep.screen(candidate, tool)
