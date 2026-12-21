@@ -331,35 +331,41 @@ static void init_synthesis_tables(void) {
             dct32_odd_hi_q27[p][j]  =  (int32_t)(cos((double)(16 + 2 * p + 1) * ang_base) * 134217728.0);
         }
     }
+    /* PMULH rounds toward minus infinity. For odd taps use -c and
+       subtract the high word: -floor(-x) = ceil(x). Exact products
+       (including silence) stay exact. No extra work in the hot loop. */
     /* Packed 4-wide Q15 tables for 100%-AMMX DCT32 */
     for (int j = 0; j < 8; j++) {
+        const double scale = (j & 1) ? -32767.0 : 32767.0;
         double ang_base = M_PI * ((double)j + 0.5) / 32.0;
         for (int p = 0; p < 4; p++) {
-            dct32_ammx_q15[j * 8 + p]          = (int16_t)(-cos((double)(4 * p) * ang_base) * 32767.0);
-            dct32_ammx_q15[j * 8 + 4 + p]      = (int16_t)( cos((double)(16 + 4 * p) * ang_base) * 32767.0);
-            dct32_ammx_q15[64 + j * 8 + p]     = (int16_t)(-cos((double)(4 * p + 2) * ang_base) * 32767.0);
-            dct32_ammx_q15[64 + j * 8 + 4 + p] = (int16_t)( cos((double)(16 + 4 * p + 2) * ang_base) * 32767.0);
+            dct32_ammx_q15[j * 8 + p]          = (int16_t)(-cos((double)(4 * p) * ang_base) * scale);
+            dct32_ammx_q15[j * 8 + 4 + p]      = (int16_t)( cos((double)(16 + 4 * p) * ang_base) * scale);
+            dct32_ammx_q15[64 + j * 8 + p]     = (int16_t)(-cos((double)(4 * p + 2) * ang_base) * scale);
+            dct32_ammx_q15[64 + j * 8 + 4 + p] = (int16_t)( cos((double)(16 + 4 * p + 2) * ang_base) * scale);
         }
     }
     for (int j = 0; j < 16; j++) {
+        const double scale = (j & 1) ? -32767.0 : 32767.0;
         double ang_base = M_PI * ((double)j + 0.5) / 32.0;
         for (int p = 0; p < 8; p++) {
-            dct32_ammx_q15[128 + j * 16 + p]     = (int16_t)(-cos((double)(2 * p + 1) * ang_base) * 32767.0);
-            dct32_ammx_q15[128 + j * 16 + 8 + p] = (int16_t)( cos((double)(16 + 2 * p + 1) * ang_base) * 32767.0);
+            dct32_ammx_q15[128 + j * 16 + p]     = (int16_t)(-cos((double)(2 * p + 1) * ang_base) * scale);
+            dct32_ammx_q15[128 + j * 16 + 8 + p] = (int16_t)( cos((double)(16 + 2 * p + 1) * ang_base) * scale);
         }
     }
     /* Packed 4-wide Q15 tables for 100%-AMMX IMDCT36 (18 taps * 20 int16_t) */
     for (int k = 0; k < 18; k++) {
+        const double scale = (k & 1) ? -32767.0 : 32767.0;
         for (int i = 0; i < 8; i++) {
             double c0 = cos((M_PI / 72.0) * (2.0 * i + 19.0) * (2.0 * k + 1.0));
             double c1 = cos((M_PI / 72.0) * (2.0 * (18 + i) + 19.0) * (2.0 * k + 1.0));
-            imdct_ammx_q15[k * 20 + i]     = (int16_t)(c0 * 32767.0);
-            imdct_ammx_q15[k * 20 + 8 + i] = (int16_t)(c1 * 32767.0);
+            imdct_ammx_q15[k * 20 + i]     = (int16_t)(c0 * scale);
+            imdct_ammx_q15[k * 20 + 8 + i] = (int16_t)(c1 * scale);
         }
         double c0_8 = cos((M_PI / 72.0) * (2.0 * 8 + 19.0) * (2.0 * k + 1.0));
         double c1_8 = cos((M_PI / 72.0) * (2.0 * (18 + 8) + 19.0) * (2.0 * k + 1.0));
-        imdct_ammx_q15[k * 20 + 16] = (int16_t)(c0_8 * 32767.0);
-        imdct_ammx_q15[k * 20 + 17] = (int16_t)(c1_8 * 32767.0);
+        imdct_ammx_q15[k * 20 + 16] = (int16_t)(c0_8 * scale);
+        imdct_ammx_q15[k * 20 + 17] = (int16_t)(c1_8 * scale);
         imdct_ammx_q15[k * 20 + 18] = 0;
         imdct_ammx_q15[k * 20 + 19] = 0;
     }

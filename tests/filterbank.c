@@ -31,7 +31,7 @@ static void reference(int pos)
             int width = i < 16 ? 8 : 16;
             int base = i < 8 ? 0 : i < 16 ? 2 : 1;
             for (int j = 0; j < width; ++j)
-                y[base+j*(32/width)] += (v[i] * coeff[k++]) >> 16;
+                y[base+j*(32/width)] += ((v[i] * coeff[k++]) >> 16) * ((i & 1) ? -1 : 1);
         }
         pos = (pos + 960) & 1023;
         W *r = ring + pos;

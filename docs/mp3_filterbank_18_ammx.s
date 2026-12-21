@@ -81,6 +81,8 @@ _mp3_filterbank_18_ammx:
             psubw   e6,e5,e15              ; EO[4..7]
 
 ; 4   DCT32. Y bezeichnet die 32 Ausgabewerte vor der Spiegelung.
+; Ungerade DCT-Taps: K ist negiert. PSUBW erzeugt Aufrundung.
+; Gerade DCT-Taps runden mit PMULH und PADDW ab.
 ; Jedes VPERM verteilt ein Eingabewort auf alle vier Spuren.
 ; Das erste Produkt jeder Gruppe ersetzt das Nullsetzen und die erste Addition.
             movea.l 160(sp),a0             ; Anfang der 384 DCT-Koeffizienten
@@ -93,9 +95,9 @@ _mp3_filterbank_18_ammx:
 ; DCT   EE[1]   |   Koeffizienten ab Wort 8
             vperm   #$23232323,e12,e12,e4  ; EE[1] viermal in e4
             pmulh   (a0)+,e4,e5            ; K[8..11] mal e4, obere Woerter
-            paddw   e5,e8,e8               ; Addieren zu Y[0,4,8,12]
+            psubw   e5,e8,e8               ; Negiertes Produkt abziehen von Y[0,4,8,12]
             pmulh   (a0)+,e4,e5            ; K[12..15] mal e4, obere Woerter
-            paddw   e5,e9,e9               ; Addieren zu Y[16,20,24,28]
+            psubw   e5,e9,e9               ; Negiertes Produkt abziehen von Y[16,20,24,28]
 
 ; DCT   EE[2]   |   Koeffizienten ab Wort 16
             vperm   #$45454545,e12,e12,e4  ; EE[2] viermal in e4
@@ -107,9 +109,9 @@ _mp3_filterbank_18_ammx:
 ; DCT   EE[3]   |   Koeffizienten ab Wort 24
             vperm   #$67676767,e12,e12,e4  ; EE[3] viermal in e4
             pmulh   (a0)+,e4,e5            ; K[24..27] mal e4, obere Woerter
-            paddw   e5,e8,e8               ; Addieren zu Y[0,4,8,12]
+            psubw   e5,e8,e8               ; Negiertes Produkt abziehen von Y[0,4,8,12]
             pmulh   (a0)+,e4,e5            ; K[28..31] mal e4, obere Woerter
-            paddw   e5,e9,e9               ; Addieren zu Y[16,20,24,28]
+            psubw   e5,e9,e9               ; Negiertes Produkt abziehen von Y[16,20,24,28]
 
 ; DCT   EE[4]   |   Koeffizienten ab Wort 32
             vperm   #$01010101,e13,e13,e4  ; EE[4] viermal in e4
@@ -121,9 +123,9 @@ _mp3_filterbank_18_ammx:
 ; DCT   EE[5]   |   Koeffizienten ab Wort 40
             vperm   #$23232323,e13,e13,e4  ; EE[5] viermal in e4
             pmulh   (a0)+,e4,e5            ; K[40..43] mal e4, obere Woerter
-            paddw   e5,e8,e8               ; Addieren zu Y[0,4,8,12]
+            psubw   e5,e8,e8               ; Negiertes Produkt abziehen von Y[0,4,8,12]
             pmulh   (a0)+,e4,e5            ; K[44..47] mal e4, obere Woerter
-            paddw   e5,e9,e9               ; Addieren zu Y[16,20,24,28]
+            psubw   e5,e9,e9               ; Negiertes Produkt abziehen von Y[16,20,24,28]
 
 ; DCT   EE[6]   |   Koeffizienten ab Wort 48
             vperm   #$45454545,e13,e13,e4  ; EE[6] viermal in e4
@@ -135,9 +137,9 @@ _mp3_filterbank_18_ammx:
 ; DCT   EE[7]   |   Koeffizienten ab Wort 56
             vperm   #$67676767,e13,e13,e4  ; EE[7] viermal in e4
             pmulh   (a0)+,e4,e5            ; K[56..59] mal e4, obere Woerter
-            paddw   e5,e8,e8               ; Addieren zu Y[0,4,8,12]
+            psubw   e5,e8,e8               ; Negiertes Produkt abziehen von Y[0,4,8,12]
             pmulh   (a0)+,e4,e5            ; K[60..63] mal e4, obere Woerter
-            paddw   e5,e9,e9               ; Addieren zu Y[16,20,24,28]
+            psubw   e5,e9,e9               ; Negiertes Produkt abziehen von Y[16,20,24,28]
 
 ; DCT   EO[0]   |   Koeffizienten ab Wort 64
             vperm   #$01010101,e14,e14,e4  ; EO[0] viermal in e4
@@ -147,9 +149,9 @@ _mp3_filterbank_18_ammx:
 ; DCT   EO[1]   |   Koeffizienten ab Wort 72
             vperm   #$23232323,e14,e14,e4  ; EO[1] viermal in e4
             pmulh   (a0)+,e4,e5            ; K[72..75] mal e4, obere Woerter
-            paddw   e5,e10,e10             ; Addieren zu Y[2,6,10,14]
+            psubw   e5,e10,e10             ; Negiertes Produkt abziehen von Y[2,6,10,14]
             pmulh   (a0)+,e4,e5            ; K[76..79] mal e4, obere Woerter
-            paddw   e5,e11,e11             ; Addieren zu Y[18,22,26,30]
+            psubw   e5,e11,e11             ; Negiertes Produkt abziehen von Y[18,22,26,30]
 
 ; DCT   EO[2]   |   Koeffizienten ab Wort 80
             vperm   #$45454545,e14,e14,e4  ; EO[2] viermal in e4
@@ -161,9 +163,9 @@ _mp3_filterbank_18_ammx:
 ; DCT   EO[3]   |   Koeffizienten ab Wort 88
             vperm   #$67676767,e14,e14,e4  ; EO[3] viermal in e4
             pmulh   (a0)+,e4,e5            ; K[88..91] mal e4, obere Woerter
-            paddw   e5,e10,e10             ; Addieren zu Y[2,6,10,14]
+            psubw   e5,e10,e10             ; Negiertes Produkt abziehen von Y[2,6,10,14]
             pmulh   (a0)+,e4,e5            ; K[92..95] mal e4, obere Woerter
-            paddw   e5,e11,e11             ; Addieren zu Y[18,22,26,30]
+            psubw   e5,e11,e11             ; Negiertes Produkt abziehen von Y[18,22,26,30]
 
 ; DCT   EO[4]   |   Koeffizienten ab Wort 96
             vperm   #$01010101,e15,e15,e4  ; EO[4] viermal in e4
@@ -175,9 +177,9 @@ _mp3_filterbank_18_ammx:
 ; DCT   EO[5]   |   Koeffizienten ab Wort 104
             vperm   #$23232323,e15,e15,e4  ; EO[5] viermal in e4
             pmulh   (a0)+,e4,e5            ; K[104..107] mal e4, obere Woerter
-            paddw   e5,e10,e10             ; Addieren zu Y[2,6,10,14]
+            psubw   e5,e10,e10             ; Negiertes Produkt abziehen von Y[2,6,10,14]
             pmulh   (a0)+,e4,e5            ; K[108..111] mal e4, obere Woerter
-            paddw   e5,e11,e11             ; Addieren zu Y[18,22,26,30]
+            psubw   e5,e11,e11             ; Negiertes Produkt abziehen von Y[18,22,26,30]
 
 ; DCT   EO[6]   |   Koeffizienten ab Wort 112
             vperm   #$45454545,e15,e15,e4  ; EO[6] viermal in e4
@@ -189,9 +191,9 @@ _mp3_filterbank_18_ammx:
 ; DCT   EO[7]   |   Koeffizienten ab Wort 120
             vperm   #$67676767,e15,e15,e4  ; EO[7] viermal in e4
             pmulh   (a0)+,e4,e5            ; K[120..123] mal e4, obere Woerter
-            paddw   e5,e10,e10             ; Addieren zu Y[2,6,10,14]
+            psubw   e5,e10,e10             ; Negiertes Produkt abziehen von Y[2,6,10,14]
             pmulh   (a0)+,e4,e5            ; K[124..127] mal e4, obere Woerter
-            paddw   e5,e11,e11             ; Addieren zu Y[18,22,26,30]
+            psubw   e5,e11,e11             ; Negiertes Produkt abziehen von Y[18,22,26,30]
 
 ; DCT   Differenz[0]   |   Koeffizienten ab Wort 128
             vperm   #$01010101,e0,e0,e4    ; Differenz[0] viermal in e4
@@ -203,13 +205,13 @@ _mp3_filterbank_18_ammx:
 ; DCT   Differenz[1]   |   Koeffizienten ab Wort 144
             vperm   #$23232323,e0,e0,e4    ; Differenz[1] viermal in e4
             pmulh   (a0)+,e4,e5            ; K[144..147] mal e4, obere Woerter
-            paddw   e5,e12,e12             ; Addieren zu Y[1,3,5,7]
+            psubw   e5,e12,e12             ; Negiertes Produkt abziehen von Y[1,3,5,7]
             pmulh   (a0)+,e4,e5            ; K[148..151] mal e4, obere Woerter
-            paddw   e5,e13,e13             ; Addieren zu Y[9,11,13,15]
+            psubw   e5,e13,e13             ; Negiertes Produkt abziehen von Y[9,11,13,15]
             pmulh   (a0)+,e4,e5            ; K[152..155] mal e4, obere Woerter
-            paddw   e5,e14,e14             ; Addieren zu Y[17,19,21,23]
+            psubw   e5,e14,e14             ; Negiertes Produkt abziehen von Y[17,19,21,23]
             pmulh   (a0)+,e4,e5            ; K[156..159] mal e4, obere Woerter
-            paddw   e5,e15,e15             ; Addieren zu Y[25,27,29,31]
+            psubw   e5,e15,e15             ; Negiertes Produkt abziehen von Y[25,27,29,31]
 
 ; DCT   Differenz[2]   |   Koeffizienten ab Wort 160
             vperm   #$45454545,e0,e0,e4    ; Differenz[2] viermal in e4
@@ -225,13 +227,13 @@ _mp3_filterbank_18_ammx:
 ; DCT   Differenz[3]   |   Koeffizienten ab Wort 176
             vperm   #$67676767,e0,e0,e4    ; Differenz[3] viermal in e4
             pmulh   (a0)+,e4,e5            ; K[176..179] mal e4, obere Woerter
-            paddw   e5,e12,e12             ; Addieren zu Y[1,3,5,7]
+            psubw   e5,e12,e12             ; Negiertes Produkt abziehen von Y[1,3,5,7]
             pmulh   (a0)+,e4,e5            ; K[180..183] mal e4, obere Woerter
-            paddw   e5,e13,e13             ; Addieren zu Y[9,11,13,15]
+            psubw   e5,e13,e13             ; Negiertes Produkt abziehen von Y[9,11,13,15]
             pmulh   (a0)+,e4,e5            ; K[184..187] mal e4, obere Woerter
-            paddw   e5,e14,e14             ; Addieren zu Y[17,19,21,23]
+            psubw   e5,e14,e14             ; Negiertes Produkt abziehen von Y[17,19,21,23]
             pmulh   (a0)+,e4,e5            ; K[188..191] mal e4, obere Woerter
-            paddw   e5,e15,e15             ; Addieren zu Y[25,27,29,31]
+            psubw   e5,e15,e15             ; Negiertes Produkt abziehen von Y[25,27,29,31]
 
 ; DCT   Differenz[4]   |   Koeffizienten ab Wort 192
             vperm   #$01010101,e1,e1,e4    ; Differenz[4] viermal in e4
@@ -247,13 +249,13 @@ _mp3_filterbank_18_ammx:
 ; DCT   Differenz[5]   |   Koeffizienten ab Wort 208
             vperm   #$23232323,e1,e1,e4    ; Differenz[5] viermal in e4
             pmulh   (a0)+,e4,e5            ; K[208..211] mal e4, obere Woerter
-            paddw   e5,e12,e12             ; Addieren zu Y[1,3,5,7]
+            psubw   e5,e12,e12             ; Negiertes Produkt abziehen von Y[1,3,5,7]
             pmulh   (a0)+,e4,e5            ; K[212..215] mal e4, obere Woerter
-            paddw   e5,e13,e13             ; Addieren zu Y[9,11,13,15]
+            psubw   e5,e13,e13             ; Negiertes Produkt abziehen von Y[9,11,13,15]
             pmulh   (a0)+,e4,e5            ; K[216..219] mal e4, obere Woerter
-            paddw   e5,e14,e14             ; Addieren zu Y[17,19,21,23]
+            psubw   e5,e14,e14             ; Negiertes Produkt abziehen von Y[17,19,21,23]
             pmulh   (a0)+,e4,e5            ; K[220..223] mal e4, obere Woerter
-            paddw   e5,e15,e15             ; Addieren zu Y[25,27,29,31]
+            psubw   e5,e15,e15             ; Negiertes Produkt abziehen von Y[25,27,29,31]
 
 ; DCT   Differenz[6]   |   Koeffizienten ab Wort 224
             vperm   #$45454545,e1,e1,e4    ; Differenz[6] viermal in e4
@@ -269,13 +271,13 @@ _mp3_filterbank_18_ammx:
 ; DCT   Differenz[7]   |   Koeffizienten ab Wort 240
             vperm   #$67676767,e1,e1,e4    ; Differenz[7] viermal in e4
             pmulh   (a0)+,e4,e5            ; K[240..243] mal e4, obere Woerter
-            paddw   e5,e12,e12             ; Addieren zu Y[1,3,5,7]
+            psubw   e5,e12,e12             ; Negiertes Produkt abziehen von Y[1,3,5,7]
             pmulh   (a0)+,e4,e5            ; K[244..247] mal e4, obere Woerter
-            paddw   e5,e13,e13             ; Addieren zu Y[9,11,13,15]
+            psubw   e5,e13,e13             ; Negiertes Produkt abziehen von Y[9,11,13,15]
             pmulh   (a0)+,e4,e5            ; K[248..251] mal e4, obere Woerter
-            paddw   e5,e14,e14             ; Addieren zu Y[17,19,21,23]
+            psubw   e5,e14,e14             ; Negiertes Produkt abziehen von Y[17,19,21,23]
             pmulh   (a0)+,e4,e5            ; K[252..255] mal e4, obere Woerter
-            paddw   e5,e15,e15             ; Addieren zu Y[25,27,29,31]
+            psubw   e5,e15,e15             ; Negiertes Produkt abziehen von Y[25,27,29,31]
 
 ; DCT   Differenz[8]   |   Koeffizienten ab Wort 256
             vperm   #$01010101,e2,e2,e4    ; Differenz[8] viermal in e4
@@ -291,13 +293,13 @@ _mp3_filterbank_18_ammx:
 ; DCT   Differenz[9]   |   Koeffizienten ab Wort 272
             vperm   #$23232323,e2,e2,e4    ; Differenz[9] viermal in e4
             pmulh   (a0)+,e4,e5            ; K[272..275] mal e4, obere Woerter
-            paddw   e5,e12,e12             ; Addieren zu Y[1,3,5,7]
+            psubw   e5,e12,e12             ; Negiertes Produkt abziehen von Y[1,3,5,7]
             pmulh   (a0)+,e4,e5            ; K[276..279] mal e4, obere Woerter
-            paddw   e5,e13,e13             ; Addieren zu Y[9,11,13,15]
+            psubw   e5,e13,e13             ; Negiertes Produkt abziehen von Y[9,11,13,15]
             pmulh   (a0)+,e4,e5            ; K[280..283] mal e4, obere Woerter
-            paddw   e5,e14,e14             ; Addieren zu Y[17,19,21,23]
+            psubw   e5,e14,e14             ; Negiertes Produkt abziehen von Y[17,19,21,23]
             pmulh   (a0)+,e4,e5            ; K[284..287] mal e4, obere Woerter
-            paddw   e5,e15,e15             ; Addieren zu Y[25,27,29,31]
+            psubw   e5,e15,e15             ; Negiertes Produkt abziehen von Y[25,27,29,31]
 
 ; DCT   Differenz[10]   |   Koeffizienten ab Wort 288
             vperm   #$45454545,e2,e2,e4    ; Differenz[10] viermal in e4
@@ -313,13 +315,13 @@ _mp3_filterbank_18_ammx:
 ; DCT   Differenz[11]   |   Koeffizienten ab Wort 304
             vperm   #$67676767,e2,e2,e4    ; Differenz[11] viermal in e4
             pmulh   (a0)+,e4,e5            ; K[304..307] mal e4, obere Woerter
-            paddw   e5,e12,e12             ; Addieren zu Y[1,3,5,7]
+            psubw   e5,e12,e12             ; Negiertes Produkt abziehen von Y[1,3,5,7]
             pmulh   (a0)+,e4,e5            ; K[308..311] mal e4, obere Woerter
-            paddw   e5,e13,e13             ; Addieren zu Y[9,11,13,15]
+            psubw   e5,e13,e13             ; Negiertes Produkt abziehen von Y[9,11,13,15]
             pmulh   (a0)+,e4,e5            ; K[312..315] mal e4, obere Woerter
-            paddw   e5,e14,e14             ; Addieren zu Y[17,19,21,23]
+            psubw   e5,e14,e14             ; Negiertes Produkt abziehen von Y[17,19,21,23]
             pmulh   (a0)+,e4,e5            ; K[316..319] mal e4, obere Woerter
-            paddw   e5,e15,e15             ; Addieren zu Y[25,27,29,31]
+            psubw   e5,e15,e15             ; Negiertes Produkt abziehen von Y[25,27,29,31]
 
 ; DCT   Differenz[12]   |   Koeffizienten ab Wort 320
             vperm   #$01010101,e3,e3,e4    ; Differenz[12] viermal in e4
@@ -335,13 +337,13 @@ _mp3_filterbank_18_ammx:
 ; DCT   Differenz[13]   |   Koeffizienten ab Wort 336
             vperm   #$23232323,e3,e3,e4    ; Differenz[13] viermal in e4
             pmulh   (a0)+,e4,e5            ; K[336..339] mal e4, obere Woerter
-            paddw   e5,e12,e12             ; Addieren zu Y[1,3,5,7]
+            psubw   e5,e12,e12             ; Negiertes Produkt abziehen von Y[1,3,5,7]
             pmulh   (a0)+,e4,e5            ; K[340..343] mal e4, obere Woerter
-            paddw   e5,e13,e13             ; Addieren zu Y[9,11,13,15]
+            psubw   e5,e13,e13             ; Negiertes Produkt abziehen von Y[9,11,13,15]
             pmulh   (a0)+,e4,e5            ; K[344..347] mal e4, obere Woerter
-            paddw   e5,e14,e14             ; Addieren zu Y[17,19,21,23]
+            psubw   e5,e14,e14             ; Negiertes Produkt abziehen von Y[17,19,21,23]
             pmulh   (a0)+,e4,e5            ; K[348..351] mal e4, obere Woerter
-            paddw   e5,e15,e15             ; Addieren zu Y[25,27,29,31]
+            psubw   e5,e15,e15             ; Negiertes Produkt abziehen von Y[25,27,29,31]
 
 ; DCT   Differenz[14]   |   Koeffizienten ab Wort 352
             vperm   #$45454545,e3,e3,e4    ; Differenz[14] viermal in e4
@@ -357,13 +359,13 @@ _mp3_filterbank_18_ammx:
 ; DCT   Differenz[15]   |   Koeffizienten ab Wort 368
             vperm   #$67676767,e3,e3,e4    ; Differenz[15] viermal in e4
             pmulh   (a0)+,e4,e5            ; K[368..371] mal e4, obere Woerter
-            paddw   e5,e12,e12             ; Addieren zu Y[1,3,5,7]
+            psubw   e5,e12,e12             ; Negiertes Produkt abziehen von Y[1,3,5,7]
             pmulh   (a0)+,e4,e5            ; K[372..375] mal e4, obere Woerter
-            paddw   e5,e13,e13             ; Addieren zu Y[9,11,13,15]
+            psubw   e5,e13,e13             ; Negiertes Produkt abziehen von Y[9,11,13,15]
             pmulh   (a0)+,e4,e5            ; K[376..379] mal e4, obere Woerter
-            paddw   e5,e14,e14             ; Addieren zu Y[17,19,21,23]
+            psubw   e5,e14,e14             ; Negiertes Produkt abziehen von Y[17,19,21,23]
             pmulh   (a0)+,e4,e5            ; K[380..383] mal e4, obere Woerter
-            paddw   e5,e15,e15             ; Addieren zu Y[25,27,29,31]
+            psubw   e5,e15,e15             ; Negiertes Produkt abziehen von Y[25,27,29,31]
 
 ; 5   DCT-Ergebnisse im Ring anordnen. R ist relativ zur aktuellen Position.
             move.l  64(sp),d0

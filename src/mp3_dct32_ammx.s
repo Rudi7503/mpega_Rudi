@@ -13,24 +13,25 @@
             xdef    _mp3_filterbank_18_ammx
 
 ; Broadcast one input word. Accumulate the high products in separate lanes.
+; Letztes Argument: paddw fuer gerade, psubw fuer negierte ungerade Taps.
 dct_even    macro
             vperm   #\1,\2,\2,e4
             pmulh   (a0)+,e4,e5
-            paddw   e5,\3,\3
+            \5      e5,\3,\3
             pmulh   (a0)+,e4,e5
-            paddw   e5,\4,\4
+            \5      e5,\4,\4
             endm
 
 dct_odd    macro
             vperm   #\1,\2,\2,e4
             pmulh   (a0)+,e4,e5
-            paddw   e5,\3,\3
+            \7      e5,\3,\3
             pmulh   (a0)+,e4,e5
-            paddw   e5,\4,\4
+            \7      e5,\4,\4
             pmulh   (a0)+,e4,e5
-            paddw   e5,\5,\5
+            \7      e5,\5,\5
             pmulh   (a0)+,e4,e5
-            paddw   e5,\6,\6
+            \7      e5,\6,\6
             endm
 
 ; d1 = 192, d2 = 64. Prepare the next address while using the current one.
@@ -139,44 +140,44 @@ _mp3_filterbank_18_ammx:
             vperm   #$01010101,e12,e12,e4
             pmulh   (a0)+,e4,e8
             pmulh   (a0)+,e4,e9
-            dct_even $23232323,e12,e8,e9
-            dct_even $45454545,e12,e8,e9
-            dct_even $67676767,e12,e8,e9
-            dct_even $01010101,e13,e8,e9
-            dct_even $23232323,e13,e8,e9
-            dct_even $45454545,e13,e8,e9
-            dct_even $67676767,e13,e8,e9
+            dct_even $23232323,e12,e8,e9,psubw
+            dct_even $45454545,e12,e8,e9,paddw
+            dct_even $67676767,e12,e8,e9,psubw
+            dct_even $01010101,e13,e8,e9,paddw
+            dct_even $23232323,e13,e8,e9,psubw
+            dct_even $45454545,e13,e8,e9,paddw
+            dct_even $67676767,e13,e8,e9,psubw
             vperm   #$01010101,e14,e14,e4
             pmulh   (a0)+,e4,e10
             pmulh   (a0)+,e4,e11
-            dct_even $23232323,e14,e10,e11
-            dct_even $45454545,e14,e10,e11
-            dct_even $67676767,e14,e10,e11
-            dct_even $01010101,e15,e10,e11
-            dct_even $23232323,e15,e10,e11
-            dct_even $45454545,e15,e10,e11
-            dct_even $67676767,e15,e10,e11
+            dct_even $23232323,e14,e10,e11,psubw
+            dct_even $45454545,e14,e10,e11,paddw
+            dct_even $67676767,e14,e10,e11,psubw
+            dct_even $01010101,e15,e10,e11,paddw
+            dct_even $23232323,e15,e10,e11,psubw
+            dct_even $45454545,e15,e10,e11,paddw
+            dct_even $67676767,e15,e10,e11,psubw
             ; odd DCT rows
             vperm   #$01010101,e0,e0,e4
             pmulh   (a0)+,e4,e12
             pmulh   (a0)+,e4,e13
             pmulh   (a0)+,e4,e14
             pmulh   (a0)+,e4,e15
-            dct_odd $23232323,e0,e12,e13,e14,e15
-            dct_odd $45454545,e0,e12,e13,e14,e15
-            dct_odd $67676767,e0,e12,e13,e14,e15
-            dct_odd $01010101,e1,e12,e13,e14,e15
-            dct_odd $23232323,e1,e12,e13,e14,e15
-            dct_odd $45454545,e1,e12,e13,e14,e15
-            dct_odd $67676767,e1,e12,e13,e14,e15
-            dct_odd $01010101,e2,e12,e13,e14,e15
-            dct_odd $23232323,e2,e12,e13,e14,e15
-            dct_odd $45454545,e2,e12,e13,e14,e15
-            dct_odd $67676767,e2,e12,e13,e14,e15
-            dct_odd $01010101,e3,e12,e13,e14,e15
-            dct_odd $23232323,e3,e12,e13,e14,e15
-            dct_odd $45454545,e3,e12,e13,e14,e15
-            dct_odd $67676767,e3,e12,e13,e14,e15
+            dct_odd $23232323,e0,e12,e13,e14,e15,psubw
+            dct_odd $45454545,e0,e12,e13,e14,e15,paddw
+            dct_odd $67676767,e0,e12,e13,e14,e15,psubw
+            dct_odd $01010101,e1,e12,e13,e14,e15,paddw
+            dct_odd $23232323,e1,e12,e13,e14,e15,psubw
+            dct_odd $45454545,e1,e12,e13,e14,e15,paddw
+            dct_odd $67676767,e1,e12,e13,e14,e15,psubw
+            dct_odd $01010101,e2,e12,e13,e14,e15,paddw
+            dct_odd $23232323,e2,e12,e13,e14,e15,psubw
+            dct_odd $45454545,e2,e12,e13,e14,e15,paddw
+            dct_odd $67676767,e2,e12,e13,e14,e15,psubw
+            dct_odd $01010101,e3,e12,e13,e14,e15,paddw
+            dct_odd $23232323,e3,e12,e13,e14,e15,psubw
+            dct_odd $45454545,e3,e12,e13,e14,e15,paddw
+            dct_odd $67676767,e3,e12,e13,e14,e15,psubw
 
             ; --- 3b. Pure-AMMX Vcur[0..63] Distribution via VPERM + PSUBW ---
             move.l  64(sp),d0

@@ -5,7 +5,7 @@
 ; Ersetzt die bis zu 324 skalaren MACL-Befehle der IMDCT36 durch 4-wide AMMX:
 ;   - Pro aktivem Subband: Zero-Tail-Skip (6, 12 oder 18 Taps) + Auto-Shift
 ;     (Q14 bei |in|<2.0, Q12 bei |in|<8.0, Q10 bei >=8.0) -> voller Headroom & 60+ dB SNR!
-;   - AMMX-Schleife (5x pmulh + 5x paddw pro Tap) berechnet alle 18 Outputs
+;   - AMMX-Schleife (5x pmulh + 5x paddw/psubw pro Tap) berechnet alle 18 Outputs
 ;     sum0[0..8] und sum1[0..8] gleichzeitig in e8..e12.
 ;   - Anschliessend 32-Bit Window + Overlap-Add (9x 2 MACL mit win_q31).
 
@@ -17,7 +17,7 @@
 ;                                 const int16_t *imdct_ammx_q15,
 ;                                 const int32_t win_q31[36],
 ;                                 int32_t ov_ch[32][18],
-;                                 int32_t ts_q16[18][32],
+;                                 int16_t ts_q12[18][32],
 ;                                 uint32_t ov_mask,
 ;                                 int s_limit);
 _mp3_imdct36_all_ammx:
@@ -199,17 +199,18 @@ _mp3_imdct36_all_ammx:
             pmulh   (a0)+,e0,e5
             paddw   e5,e12,e12
 
+            ; Ungerader Tap: Tabelle enthaelt -c. Subtraktion rundet nach oben.
             vperm   #$23232323,e6,e6,e0
             pmulh   (a0)+,e0,e1
-            paddw   e1,e8,e8
+            psubw   e1,e8,e8
             pmulh   (a0)+,e0,e2
-            paddw   e2,e9,e9
+            psubw   e2,e9,e9
             pmulh   (a0)+,e0,e3
-            paddw   e3,e10,e10
+            psubw   e3,e10,e10
             pmulh   (a0)+,e0,e4
-            paddw   e4,e11,e11
+            psubw   e4,e11,e11
             pmulh   (a0)+,e0,e5
-            paddw   e5,e12,e12
+            psubw   e5,e12,e12
 
             vperm   #$45454545,e6,e6,e0
             pmulh   (a0)+,e0,e1
@@ -223,17 +224,18 @@ _mp3_imdct36_all_ammx:
             pmulh   (a0)+,e0,e5
             paddw   e5,e12,e12
 
+            ; Ungerader Tap: Tabelle enthaelt -c. Subtraktion rundet nach oben.
             vperm   #$67676767,e6,e6,e0
             pmulh   (a0)+,e0,e1
-            paddw   e1,e8,e8
+            psubw   e1,e8,e8
             pmulh   (a0)+,e0,e2
-            paddw   e2,e9,e9
+            psubw   e2,e9,e9
             pmulh   (a0)+,e0,e3
-            paddw   e3,e10,e10
+            psubw   e3,e10,e10
             pmulh   (a0)+,e0,e4
-            paddw   e4,e11,e11
+            psubw   e4,e11,e11
             pmulh   (a0)+,e0,e5
-            paddw   e5,e12,e12
+            psubw   e5,e12,e12
             dbra.l  d2,.iaa_k
 
             lea     144(sp),a0

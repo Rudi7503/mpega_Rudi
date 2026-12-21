@@ -42,6 +42,9 @@ static int compare(char *path, int expected, FILE *out)
     MPEGA_STREAM *a = open_stream(0, path);
     MPEGA_STREAM *b = open_stream(1, path);
     int ok = 0;
+#ifdef ROUNDING_TEST
+    unsigned long changed = 0;
+#endif
     if (!a || !b || a->dec_channels != b->dec_channels) goto done;
     printf("%s layer=%d rate=%d channels=%d\n",path,a->layer,a->frequency,a->dec_channels);
     for (int f = 0; f <= expected; ++f) {
@@ -50,7 +53,11 @@ static int compare(char *path, int expected, FILE *out)
         LONG n = decode(0,a);
         LONG m = decode(1,b);
         if (f == expected && n == MPEGA_ERR_EOF && m == n) {
+#ifdef ROUNDING_TEST
+            printf("frames=%d changed=%lu EOF OK\n", f, changed);
+#else
             printf("frames=%d diff=0 PASS\n", f);
+#endif
             ok = 1;
             break;
         }
@@ -62,12 +69,19 @@ static int compare(char *path, int expected, FILE *out)
             WORD *left = data[0][ch]+1, *right = data[1][ch]+1;
             if (left[-1] != 0x5555 || left[n] != 0x5555 ||
                 right[-1] != (WORD)0xaaaa || right[n] != (WORD)0xaaaa) goto done;
+#ifdef ROUNDING_TEST
+            /* Two rounding rules intentionally differ. Save A then B
+               for each channel and frame for external FFmpeg comparison. */
+            for (int i = 0; i < n; ++i) changed += left[i] != right[i];
+            if (out && fwrite(left,sizeof(WORD),n,out) != n) goto done;
+#else
             for (int i = 0; i < n; ++i) {
                 if (left[i] != right[i]) {
                     printf("frame=%d ch=%d sample=%d A=%d B=%d\n",f,ch,i,left[i],right[i]);
                     goto done;
                 }
             }
+#endif
             if (out && fwrite(right,sizeof(WORD),n,out) != n) goto done;
         }
     }

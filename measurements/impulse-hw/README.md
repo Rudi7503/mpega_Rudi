@@ -10,7 +10,7 @@
 | e0a3d39, Regionskorrektur | 0,961352 | 109,71 | 1660 | −14 | −1660 |
 | zusätzlich korrigierte Kurzblockgrenze | 0,965933 | 103,56 | 1147 | −14 | +4 |
 
-In Granule 105 lagen nach 348 Huffman-Linien Werte bis einschließlich Index 405. Die frühere Grenze von 378 schloss sie von der M/S-Verarbeitung und Synthese aus. Die Dequantisierung liefert nun das Ende des letzten berührten Bandes (hier 408) zurück. Die größte Restabweichung liegt links bei Sample 1071 in einem Langblock. Die Ausgabe ist weiterhin nicht bitgleich mit FFmpeg.
+In Granule 105 lagen nach 348 Huffman-Linien Werte bis einschließlich Index 405. Die frühere Grenze von 378 schloss sie von der M/S-Verarbeitung und Synthese aus. Die Dequantisierung liefert nun das Ende des letzten berührten Bandes (hier 408) zurück. Die größte Restabweichung liegt links bei Sample 1071 in einem Langblock. Der [folgende Rundungstest](../rounding/README.md) reduziert diesen Einzelfehler auf +5. Die Ausgabe bleibt gegenüber FFmpeg abweichend.
 
 ## Messung
 
