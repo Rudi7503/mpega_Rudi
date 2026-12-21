@@ -1,0 +1,2 @@
+RAM:audjoint.mp2 layer=2 rate=44100 channels=2
+frames=32 diff=0 PASS

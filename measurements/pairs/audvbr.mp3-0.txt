@@ -1,0 +1,2 @@
+RAM:audvbr.mp3 layer=3 rate=48000 channels=2
+frames=85 diff=0 PASS

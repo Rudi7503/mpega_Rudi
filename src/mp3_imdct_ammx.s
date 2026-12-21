@@ -23,12 +23,12 @@
 _mp3_imdct36_all_ammx:
             movem.l d2-d7/a2-a6,-(sp)
             suba.w  #216,sp
-            ; 0..143(sp)  : in_rep[18] (je 4x int16_t = 144 Bytes)
+            ; 0..143(sp)  : bis zu 18 int16_t + 2 Nullworte, Rest frei
             ; 144..159(sp): sum0[0..7] (int16_t, e8 + e9)
             ; 160..167(sp): sum0[8], sum1[8], 0, 0 (e12)
             ; 168..183(sp): sum1[0..7] (int16_t, e10 + e11)
             ; 184(sp)=s, 188(sp)=in_s, 192(sp)=ov_s, 196(sp)=ts_col
-            ; 200(sp)=ov_mask, 204(sp)=s_limit, 208(sp)=k_cnt, 212(sp)=sh_in
+            ; 200(sp)=ov_mask, 204(sp)=s_limit, 208(sp)=Paare-1, 212(sp)=sh_in
             ; args at 44 + 216 + 4 = 264(sp)
             clr.l   184(sp)             ; s = 0
             move.l  264(sp),188(sp)     ; in_s
@@ -76,18 +76,12 @@ _mp3_imdct36_all_ammx:
             tst.l   d1
             beq.s   .iaa_nz_zero
             moveq   #5,d2               ; taps - 1 = 5 (6 Taps)
-            moveq   #1,d1               ; q_cnt = 1 (2 Quadwords)
-            move.l  d1,208(sp)
             bra.s   .iaa_active
 .iaa_set12:
             moveq   #11,d2              ; taps - 1 = 11 (12 Taps)
-            moveq   #2,d1               ; q_cnt = 2 (3 Quadwords)
-            move.l  d1,208(sp)
             bra.s   .iaa_active
 .iaa_set18:
             moveq   #17,d2              ; taps - 1 = 17 (18 Taps)
-            moveq   #4,d1               ; q_cnt = 4 (5 Quadwords)
-            move.l  d1,208(sp)
             bra.s   .iaa_active
 
 .iaa_nz_zero:
@@ -151,6 +145,7 @@ _mp3_imdct36_all_ammx:
             movea.l sp,a1
             move.l  d2,d1
             lsr.l   #1,d1               ; 6/12/18 Werte -> DBRA mit 2/5/8
+            move.l  d1,208(sp)          ; Paarzaehler auch fuer AMMX sichern
             moveq   #0,d4
             move.l  #16384,d7
 .iaa_q14:
@@ -209,12 +204,17 @@ _mp3_imdct36_all_ammx:
             ; 4-wide AMMX IMDCT36 mit vperm-Splatting (2, 3 oder 5 Durchlaeufe!)
             movea.l 268(sp),a0          ; imdct_ammx_q15
             movea.l sp,a1               ; in_s16[0..]
-            peor    e8,e8,e8            ; c0[0..3]
-            peor    e9,e9,e9            ; c0[4..7]
-            peor    e10,e10,e10         ; c1[0..3]
-            peor    e11,e11,e11         ; c1[4..7]
-            peor    e12,e12,e12         ; {c0[8], c1[8], 0, 0}
-            move.l  208(sp),d2          ; q_cnt (1, 2, 4)
+            ; Tap 0 direkt in die Summen schreiben. Kein Loeschen und
+            ; Addieren zu Null. e8/e9 = c0, e10/e11 = c1, e12 = beide Endwerte.
+            move.l  208(sp),d2          ; 3, 6 oder 9 Paare minus eins
+            load    (a1)+,e6
+            vperm   #$01010101,e6,e6,e0
+            pmulh   (a0)+,e0,e8
+            pmulh   (a0)+,e0,e9
+            pmulh   (a0)+,e0,e10
+            pmulh   (a0)+,e0,e11
+            pmulh   (a0)+,e0,e12
+            bra.s   .iaa_second
 .iaa_k:
             load    (a1)+,e6
             vperm   #$01010101,e6,e6,e0
@@ -229,6 +229,7 @@ _mp3_imdct36_all_ammx:
             pmulh   (a0)+,e0,e5
             paddw   e5,e12,e12
 
+.iaa_second:
             ; Ungerader Tap: Tabelle enthaelt -c. Subtraktion rundet nach oben.
             vperm   #$23232323,e6,e6,e0
             pmulh   (a0)+,e0,e1
@@ -242,6 +243,10 @@ _mp3_imdct36_all_ammx:
             pmulh   (a0)+,e0,e5
             psubw   e5,e12,e12
 
+            ; Bei 6/18 Taps endet der letzte LOAD nach zwei Nutzworten.
+            ; Dann weder die Nullworte noch die zugehoerigen Koeffizienten verarbeiten.
+            subq.l  #1,d2
+            bmi.s   .iaa_sums
             vperm   #$45454545,e6,e6,e0
             pmulh   (a0)+,e0,e1
             paddw   e1,e8,e8
@@ -267,6 +272,7 @@ _mp3_imdct36_all_ammx:
             pmulh   (a0)+,e0,e5
             psubw   e5,e12,e12
             dbra.l  d2,.iaa_k
+.iaa_sums:
 
             lea     144(sp),a0
             store   e8,(a0)+            ; 144..151: sum0[0..3]

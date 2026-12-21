@@ -1,0 +1,12 @@
+IMDCT36 48 cases 55296 values diff=0 PASS
+filterbank cases=128 words=204800 diff=0 PASS
+162880 Huffman symbols diff=0 PASS
+24 PCM comparisons and 10 window16 captures (12918528 bytes) PASS
+mp3 audrelease
+A 94/94/95 187128752 15.965x [164899134, 33150573, 0] IPC 1.058 [83.26, 16.74, 0.0] [0, 0, 0, 0]
+B 92/93/93 184568963 16.137x [163724049, 33206960, 0] IPC 1.067 [83.14, 16.86, 0.0] [0, 0, 0, 0]
+CCC change -1.37%  wins 5/5
+mp3 audreverse
+A 94/94/95 186940241 15.965x [164882035, 33142729, 0] IPC 1.059 [83.26, 16.74, 0.0] [0, 0, 0, 0]
+B 92/93/93 184437012 16.137x [163709509, 33197687, 0] IPC 1.068 [83.14, 16.86, 0.0] [0, 0, 0, 0]
+CCC change -1.34%  wins 5/5

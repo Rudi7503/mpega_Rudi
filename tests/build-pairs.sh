@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p build/pairs
+python3 tests/joint.py
+make -sB -j4 build/audimdct build/audrelease build/audreverse build/audbank build/audhuff >build/pairs/cross.log
+for v in prev alt; do
+ dir=build/pairs/$v
+ mkdir -p "$dir"
+ git archive 2f2ddf9 Makefile src | tar -x -C "$dir"
+ if [ "$v" = prev ]; then
+ sed -i 's/"mpega.library"/"audbase.library"/' "$dir/src/mpega_lib.c"
+ else
+ cp src/mp3_imdct_ammx.s "$dir/src/"
+ fi
+ make -sB -C "$dir" -j4 mpega.library > "$dir/build.log"
+ sha256sum "$dir/mpega.library"
+done

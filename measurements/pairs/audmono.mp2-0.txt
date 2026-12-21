@@ -1,0 +1,2 @@
+RAM:audmono.mp2 layer=2 rate=32000 channels=1
+frames=56 diff=0 PASS
