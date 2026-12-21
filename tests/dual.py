@@ -37,6 +37,7 @@ def verify_pairs(folder):
 def series(folder, codec, tool):
     runs = {"A": [], "B": []}
     wins = 0
+    changes = []
     for part, pairs in enumerate((2, 2, 1)):
         path = folder / f"{tool}-audsong.{codec}-{part}.log.txt"
         rows = path.read_text().splitlines()
@@ -54,6 +55,7 @@ def series(folder, codec, tool):
             if index == 5:
                 a, b = [median(r[1] for r in runs[v][-3:]) for v in "AB"]
                 wins += b < a
+                changes.append(100*(b/a-1))
     print(codec, tool)
     costs = []
     for label, data in runs.items():
@@ -65,6 +67,8 @@ def series(folder, codec, tool):
               f"{1149*1152*50/44100/ticks[7]:.3f}x", [p1, p2, p3], f"IPC {total/cycles:.3f}",
               [round(100*p/total, 2) for p in (p1,p2,p3)], rest)
     print(f"CCC change {100*(costs[1]/costs[0]-1):+.2f}%  wins {wins}/5")
+    if folder.name == "ring":
+        print("paired CCC changes (%)", " ".join(f"{v:+.3f}" for v in changes))
 
 
 if __name__ == "__main__":
@@ -72,6 +76,14 @@ if __name__ == "__main__":
     report(root)
     if root.name == "pairs":
         verify_pairs(root)
+    if root.name == "ring":
+        for name, result in (
+                ("alignment.txt", "filterbank cases=512 words=819200 diff=0 PASS"),
+                ("huffman.txt", "162880 Huffman symbols diff=0 PASS")):
+            if (root / name).read_text().strip() != result:
+                raise ValueError(root / name)
+            print(result)
+        print("24 PCM comparisons PASS")
     codecs = ("mp3",) if root.name == "pairs" else ("mp2", "mp3")
     for codec in codecs:
         for tool in ("audrelease", "audreverse"):

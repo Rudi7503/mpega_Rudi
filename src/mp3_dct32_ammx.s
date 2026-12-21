@@ -85,12 +85,11 @@ _mp3_filterbank_18_ammx:
             movem.l d2-d7/a2-a6,-(sp)
             suba.w  #88,sp
             ; 0..63(sp): scratch64 (32x int16_t fuer DCT32-Out & pcm32)
-            ; 64(sp)=vp, 68(sp)=in_ptr, 72(sp)=pcm_dst, 76(sp)=t_rem
+            ; 64(sp)=vp in Bytes (nur bei Stride), 68(sp)=in_ptr, 72(sp)=pcm_dst, 76(sp)=t_rem
             ; 80(sp)=pcm_stride, 84(sp)=stride_bytes
             ; args at 44 + 88 + 4 = 136(sp)
             movea.l a0,a5
             movea.l 144(sp),a0          ; v_pos_ptr
-            move.l  (a0),64(sp)        ; vp
             movea.l a1,a6          ; a6 = pcm_dst (register-resident!)
             moveq   #17,d7              ; d7 = t_rem (register-resident!)
             move.l  156(sp),d0          ; channels
@@ -104,26 +103,30 @@ _mp3_filterbank_18_ammx:
             movea.l 140(sp),a2          ; V_base
             lea     .fa_guard(pc),a3
             move.l  #$000007FF,d5
+            move.l  (a0),d0             ; d0 bleibt Ringposition in Bytes
+            add.l   d0,d0
+            move.l  84(sp),d6           ; Stride bleibt konstant
             moveq   #64,d2
 .fa18_loop:
-            ; --- 1. Ringbuffer vp = (vp - 64) & 1023 ---
-            move.l  64(sp),d0
-            subi.l  #64,d0
-            andi.l  #1023,d0
-            move.l  d0,64(sp)
-
             ; Butterfly. Keep odd vectors live until the second pass.
             load    0(a5),e8
+            subi.l  #128,d0             ; eine Zeile zurueck
             load    56(a5),e9
+            and.l   d5,d0
             vperm   #$67452301,e9,e9,e9
             paddw   e9,e8,e4
+            lea     (a2,d0.l),a4        ; Vcur
             psubw   e9,e8,e0
             load    8(a5),e8
+            move.l  d0,d3
             load    48(a5),e9
+            addi.l  #768,d3             ; Start bei Tap 6
             vperm   #$67452301,e9,e9,e9
             paddw   e9,e8,e5
+            and.l   d5,d3
             psubw   e9,e8,e1
             load    16(a5),e8
+            move.l  #192,d1
             load    40(a5),e9
             vperm   #$67452301,e9,e9,e9
             paddw   e9,e8,e6
@@ -186,12 +189,6 @@ _mp3_filterbank_18_ammx:
             dct_odd $67676767,e3,e12,e13,e14,e15,psubw
 
             ; --- 3b. Pure-AMMX Vcur[0..63] Distribution via VPERM + PSUBW ---
-            move.l  64(sp),d0
-            add.l   d0,d0
-            lea     (a2,d0.l),a4         ; Vcur
-            addi.l  #768,d0             ; Tap 6: 6 * 128 Byte
-            and.l   d5,d0
-            move.l  d0,d3
             ; Vcur[0..15]  (0..31(a4)):   [ee_hi, odd_hi_even, eo_hi, odd_hi_odd]
             vperm   #$018923ab,e9,e11,e0
             vperm   #$45cd67ef,e9,e11,e1
@@ -204,23 +201,24 @@ _mp3_filterbank_18_ammx:
             store   e4,16(a4)
             store   e5,24(a4)
 
-            ; Vcur[16]=0, Vcur[17..32] = -Vcur[15..0]
-            clr.w   32(a4)
-            peor    e6,e6,e6
-            psubw   e2,e6,e0
-            psubw   e3,e6,e1
-            vperm   #$67452301,e0,e0,e0
-            vperm   #$67452301,e1,e1,e1
-            store   e0,58(a4)               ; Vcur[29..32]
-            store   e1,50(a4)               ; Vcur[25..28]
-            psubw   e4,e6,e0
-            psubw   e5,e6,e1
-            vperm   #$67452301,e0,e0,e0
-            vperm   #$67452301,e1,e1,e1
-            store   e0,42(a4)               ; Vcur[21..24]
-            store   e1,34(a4)               ; Vcur[17..20]
+            ; Mitte in 8-Byte-Schritten schreiben. Q = Vcur[0..15].
+            ; e6/e1/e2/e3 = -Q, e0 = Null, e7 = vier ausgewaehlte Worte.
+            peor    e0,e0,e0
+            psubw   e2,e0,e6
+            psubw   e3,e0,e1
+            psubw   e4,e0,e2
+            psubw   e5,e0,e3
+            vperm   #$01efcdab,e0,e3,e7   ; 0, -Q15, -Q14, -Q13
+            store   e7,32(a4)
+            vperm   #$01efcdab,e3,e2,e7   ; -Q12 bis -Q9
+            store   e7,40(a4)
+            vperm   #$01efcdab,e2,e1,e7   ; -Q8 bis -Q5
+            store   e7,48(a4)
+            vperm   #$01efcdab,e1,e6,e7   ; -Q4 bis -Q1
+            store   e7,56(a4)
+            ; -Q0 bleibt in e6 bis P15 bereitsteht.
 
-            ; Vcur[48..63] (96..127(a4)) & Vcur[33..48] (66..97(a4))
+            ; P = Vcur[48..63]
             vperm   #$018923ab,e8,e10,e0
             vperm   #$45cd67ef,e8,e10,e1
             vperm   #$018923ab,e0,e12,e2    ; P0 = Vcur[48..51]
@@ -232,18 +230,17 @@ _mp3_filterbank_18_ammx:
             store   e4,112(a4)
             store   e5,120(a4)
 
-            vperm   #$67452301,e2,e2,e2
-            vperm   #$67452301,e3,e3,e3
-            vperm   #$67452301,e4,e4,e4
-            vperm   #$67452301,e5,e5,e5
-            store   e2,90(a4)               ; Vcur[45..48]
-            store   e3,82(a4)               ; Vcur[41..44]
-            store   e4,74(a4)               ; Vcur[37..40]
-            store   e5,66(a4)               ; Vcur[33..36]
+            vperm   #$01efcdab,e6,e5,e7   ; -Q0, P15, P14, P13
+            store   e7,64(a4)
+            vperm   #$01efcdab,e5,e4,e7   ; P12 bis P9
+            store   e7,72(a4)
+            vperm   #$01efcdab,e4,e3,e7   ; P8 bis P5
+            store   e7,80(a4)
+            vperm   #$01efcdab,e3,e2,e7   ; P4 bis P1
+            store   e7,88(a4)
 
             ; --- 4. AMMX 512-tap Direct Window (16 E-Register e0..e15, 8 Chunks parallel) ---
             movea.l 148(sp),a4          ; packed_window
-            move.l  #192,d1
             ; Taps 6..9 zunaechst mit umgekehrtem Vorzeichen.
             ; Der Faktor -4 stellt das Vorzeichen beim Skalieren wieder her.
             lea     (a2,d3.l),a0
@@ -321,7 +318,6 @@ _mp3_filterbank_18_ammx:
             movea.l a6,a0               ; pcm_dst
             adda.l  80(sp),a6          ; pcm_dst += pcm_stride
             lea     64(a5),a5           ; in_ptr += 64
-            move.l  84(sp),d6
             cmpi.l  #2,d6
             bne.w   .fa_out_strided
 
@@ -370,6 +366,7 @@ _mp3_filterbank_18_ammx:
             bra.w   .fa_next_t
 
 .fa_out_strided:
+            move.l  d0,64(sp)
             move.l  d7,76(sp)
             move.l  a5,68(sp)
             move.l  a6,72(sp)
@@ -433,6 +430,7 @@ _mp3_filterbank_18_ammx:
 .faol3:     move.w  d0,(a0)
             adda.l  d6,a0
             dbra.l  d1,.fa_out
+            move.l  64(sp),d0
             move.l  76(sp),d7
             movea.l 68(sp),a5
             movea.l 72(sp),a6
@@ -441,7 +439,8 @@ _mp3_filterbank_18_ammx:
             dbra.l  d7,.fa18_loop
 
             movea.l 144(sp),a0
-            move.l  64(sp),(a0)        ; *v_pos_ptr = vp
+            lsr.l   #1,d0               ; zurueck zur Wortposition
+            move.l  d0,(a0)
 
             adda.w  #88,sp
             movem.l (sp)+,d2-d7/a2-a6

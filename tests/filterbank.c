@@ -6,7 +6,7 @@
 typedef int16_t W;
 extern void mp3_filterbank_18_ammx(W *, W *, int *, const W *, W *, int, W *);
 static W input[576], coeff[384], ring[1024], pcm[576];
-static W actual[1026], out[1154];
+static W storage[1026 + 3] __attribute__((aligned(8))), out[1154];
 static uint32_t seed = 41;
 
 static W sample(void)
@@ -60,8 +60,10 @@ static void reference(int pos, int stride)
     }
 }
 
-int main(void)
+/* actual[1] begins the ring. Both adjacent guard words must survive. */
+static int check_offset(W *actual)
 {
+    seed = 41;  /* repeat the same vectors at each alignment */
     actual[0] = actual[1025] = 12345;
     for (int n = 0; n < 128; ++n) {
         int stride = 1 + (n / 64);
@@ -90,6 +92,17 @@ int main(void)
             }
         }
     }
-    puts("filterbank cases=128 words=204800 diff=0 PASS");
+    return 0;
+}
+
+int main(void)
+{
+    for (int offset = 0; offset < 4; ++offset) {
+        if (check_offset(storage + offset)) {
+            printf("FAIL ring byte offset=%d\n", (int)((uintptr_t)(storage + offset + 1) & 7));
+            return 10;
+        }
+    }
+    puts("filterbank cases=512 words=819200 diff=0 PASS");
     return 0;
 }
