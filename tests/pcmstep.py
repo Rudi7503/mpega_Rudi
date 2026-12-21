@@ -4,12 +4,12 @@ from pathlib import Path
 root = Path("measurements/pcmstep")
 
 
-def screen(name):
+def screen(name, tool="audrelease"):
     folder = root / name
     if (folder / "reference.txt").read_text().strip() != "filterbank cases=512 words=819200 diff=0 PASS":
         raise ValueError(folder)
     for codec in ("mp2", "mp3"):
-        path = folder / f"audrelease-audsong.{codec}-0.log.txt"
+        path = folder / f"{tool}-audsong.{codec}-0.log.txt"
         rows = path.read_text().splitlines()
         if len(rows) != 26 or rows[1] != "frames=1149 diff=0 PASS" or rows[0] != (
                 f"RAM:audsong.{codec} layer={codec[-1]} rate=44100 channels=2"):
