@@ -10,7 +10,7 @@
 ;
 ; a5 = Eingabe, a6 = Ausgabe, d7 = Zaehler fuer die 18 Zeitschritte.
 ; DCT: a0 = Koeffizienten, e0..e3 = Differenzen, e8..e15 = Ergebnisse.
-; Fenster: a2 = Ringbasis, d3 = Byteoffset, d5 = Maske, a0 = Lesezeiger,
+; Fenster: a2 = Ringbasis, a3 = Konstanten, d3 = Byteoffset, d5 = Maske, a0 = Lesezeiger,
 ;          a4 = Fensterkoeffizienten, e8..e15 = 32 parallele Teilsummen.
 ; Stack nach dem Sichern: 0..63 PCM-Puffer, 64 Ringposition in Woertern,
 ; 68/72/76 Sicherung a5/a6/d7, 80/84 Ausgabeschritte in Byte je Block/Wert.
@@ -21,7 +21,7 @@
 ; void mp3_filterbank_18_ammx(const int16_t time_samples_q12[18][32],
 ;                             int16_t V[1024],
 ;                             int *v_pos_ptr,
-;                             const int16_t *d_q14,
+;                             const int16_t *packed_window,
 ;                             int16_t *pcm_dst,
 ;                             int channels,
 ;                             const int16_t *dct32_ammx_q15);
@@ -42,6 +42,13 @@ _mp3_filterbank_18_ammx:
             move.l  d0,84(sp)              ; Schritt je PCM-Wert
             lsl.l   #5,d0                  ; 32 Werte je Block
             move.l  d0,80(sp)              ; Schritt je Block
+
+            ; Konstanten pro Aufruf. a2/a3 und d2/d5 bleiben auch
+            ; beim Ausgabepfad mit Abstand erhalten.
+            movea.l 140(sp),a2          ; V_base
+            lea     .fa_guard(pc),a3
+            move.l  #$000007FF,d5
+            moveq   #64,d2
 
 ; 2   Hauptschleife fuer einen Zeitschritt
 .fa18_loop:
@@ -370,8 +377,10 @@ _mp3_filterbank_18_ammx:
 ; 5   DCT-Ergebnisse im Ring anordnen. R ist relativ zur aktuellen Position.
             move.l  64(sp),d0
             add.l   d0,d0                  ; Wortindex in Byteoffset umrechnen
-            movea.l 140(sp),a4             ; Basis des Rings
-            adda.l  d0,a4                  ; R = Anfang des aktuellen 64-Wort-Blocks
+            lea     (a2,d0.l),a4           ; Basis des aktuellen Ringblocks
+            addi.l  #768,d0                ; 6 Bloecke zu je 128 Byte
+            and.l   d5,d0                  ; Modulo 2048 Byte
+            move.l  d0,d3                  ; Ringposition des ersten Fenstertaps
 
 ; R[0..15] = Y[16..31]. VPERM verschachtelt gerade und ungerade Werte.
             vperm   #$018923ab,e9,e11,e0
@@ -423,504 +432,127 @@ _mp3_filterbank_18_ammx:
             store   e4,74(a4)              ; R[37..40]
             store   e5,66(a4)              ; R[33..36]
 
-; 6   Fensterung. 16 Bloecke zu je 32 Werten ergeben 512 Produkte.
-; V bezeichnet den Ring ab der aktuellen Position, D die Fenstertabelle.
-; Je Block steigt a4 um 64 Byte. a0 beginnt jeweils neu im Ring.
-; Die Vorzeichen wiederholen sich als Plus, Plus, Minus, Minus.
-            movea.l 140(sp),a2             ; Basis des 2048 Byte grossen Rings
-            move.l  64(sp),d3              ; Ringposition in Woertern
-            add.l   d3,d3                  ; Ab jetzt Byteoffset
-            movea.l 148(sp),a4             ; D[0], pro Block 32 Koeffizienten
-            move.l  #$000007FF,d5          ; 2047 fuer Modulo 2048
+; 6   Fensterung in der Reihenfolge 6..15, 0..5.
+; Der Ring beginnt bei R, jede zweite Zeile nutzt die obere Haelfte.
+; Die vier inneren Taps bilden zunaechst die NEGATIVE Summe in Q14.
+; Danach stellen -4 und die Q16-Aussentaps die feinere Skala her.
+            movea.l 148(sp),a4             ; Tabelle in Verarbeitungsreihenfolge
+            move.l  #192,d1                ; gerade -> ungerade
+            lea     (a2,d3.l),a0           ; Tap 6
 
-            move.l  #192,d1                ; Sprung um 96 Ringwoerter
-            moveq   #64,d2                 ; Sprung um 32 Ringwoerter
+; Tap 6 | R[384..415] | Q14 | Startwerte
+            load    (a0)+,e0               ; R[384..387]
+            add.l   d1,d3                  ; Offset fuer Tap 7
+            load    (a0)+,e1               ; R[388..391]
+            load    (a0)+,e2               ; R[392..395]
+            and.l   d5,d3                  ; Umlauf bei 2048 Byte
+            load    (a0)+,e3               ; R[396..399]
+            pmulh   (a4)+,e0,e8            ; D[192..195] mal e0, obere Woerter
+            pmulh   (a4)+,e1,e9            ; D[196..199] mal e1, obere Woerter
+            pmulh   (a4)+,e2,e10           ; D[200..203] mal e2, obere Woerter
+            pmulh   (a4)+,e3,e11           ; D[204..207] mal e3, obere Woerter
+            load    (a0)+,e0               ; R[400..403]
+            load    (a0)+,e1               ; R[404..407]
+            load    (a0)+,e2               ; R[408..411]
+            load    (a0)+,e3               ; R[412..415]
+            pmulh   (a4)+,e0,e12           ; D[208..211] mal e0, obere Woerter
+            lea     (a2,d3.l),a0           ; Startadresse des naechsten Taps
+            pmulh   (a4)+,e1,e13           ; D[212..215] mal e1, obere Woerter
+            pmulh   (a4)+,e2,e14           ; D[216..219] mal e2, obere Woerter
+            pmulh   (a4)+,e3,e15           ; D[220..223] mal e3, obere Woerter
 
-; Fensterblock 0 / 15   |   V ab Wort 0   |   D[0..31]   |   Startwerte
-            lea     (a2,d3.l),a0           ; a0 = Ringbasis + Byteoffset
-            load    (a0)+,e0               ; V[0..3] laden
-            add.l   d1,d3                 ; Offset fuer Block 1 vorbereiten
-            load    (a0)+,e1               ; V[4..7] laden
-            load    (a0)+,e2               ; V[8..11] laden
-            and.l   d5,d3                  ; Im 2048-Byte-Ring bleiben
-            load    (a0)+,e3               ; V[12..15] laden
-            pmulh   (a4)+,e0,e8            ; D[0..3] mal e0, Startwert
-            pmulh   (a4)+,e1,e9            ; D[4..7] mal e1, Startwert
-            pmulh   (a4)+,e2,e10           ; D[8..11] mal e2, Startwert
-            pmulh   (a4)+,e3,e11           ; D[12..15] mal e3, Startwert
+; Tap 7 | R[480..511] | Q14 | addieren
+            load    (a0)+,e0               ; R[480..483]
+            add.l   d2,d3                  ; Offset fuer Tap 8
+            load    (a0)+,e1               ; R[484..487]
+            load    (a0)+,e2               ; R[488..491]
+            and.l   d5,d3                  ; Umlauf bei 2048 Byte
+            load    (a0)+,e3               ; R[492..495]
+            pmulh   (a4)+,e0,e4            ; D[224..227] mal e0, obere Woerter
+            pmulh   (a4)+,e1,e5            ; D[228..231] mal e1, obere Woerter
+            pmulh   (a4)+,e2,e6            ; D[232..235] mal e2, obere Woerter
+            pmulh   (a4)+,e3,e7            ; D[236..239] mal e3, obere Woerter
+            paddw   e4,e8,e8               ; Teilsumme der Spuren 0..3
+            paddw   e5,e9,e9               ; Teilsumme der Spuren 4..7
+            paddw   e6,e10,e10             ; Teilsumme der Spuren 8..11
+            paddw   e7,e11,e11             ; Teilsumme der Spuren 12..15
+            load    (a0)+,e0               ; R[496..499]
+            load    (a0)+,e1               ; R[500..503]
+            load    (a0)+,e2               ; R[504..507]
+            load    (a0)+,e3               ; R[508..511]
+            pmulh   (a4)+,e0,e4            ; D[240..243] mal e0, obere Woerter
+            lea     (a2,d3.l),a0           ; Startadresse des naechsten Taps
+            pmulh   (a4)+,e1,e5            ; D[244..247] mal e1, obere Woerter
+            pmulh   (a4)+,e2,e6            ; D[248..251] mal e2, obere Woerter
+            pmulh   (a4)+,e3,e7            ; D[252..255] mal e3, obere Woerter
+            paddw   e4,e12,e12             ; Teilsumme der Spuren 16..19
+            paddw   e5,e13,e13             ; Teilsumme der Spuren 20..23
+            paddw   e6,e14,e14             ; Teilsumme der Spuren 24..27
+            paddw   e7,e15,e15             ; Teilsumme der Spuren 28..31
 
-            load    (a0)+,e0               ; V[16..19] laden
-            load    (a0)+,e1               ; V[20..23] laden
-            load    (a0)+,e2               ; V[24..27] laden
-            load    (a0)+,e3               ; V[28..31] laden
-            pmulh   (a4)+,e0,e12           ; D[16..19] mal e0, Startwert
-            lea     (a2,d3.l),a0           ; a0 zeigt jetzt auf Block 1
-            pmulh   (a4)+,e1,e13           ; D[20..23] mal e1, Startwert
-            pmulh   (a4)+,e2,e14           ; D[24..27] mal e2, Startwert
-            pmulh   (a4)+,e3,e15           ; D[28..31] mal e3, Startwert
+; Tap 8 | R[512..543] | Q14 | subtrahieren
+            load    (a0)+,e0               ; R[512..515]
+            add.l   d1,d3                  ; Offset fuer Tap 9
+            load    (a0)+,e1               ; R[516..519]
+            load    (a0)+,e2               ; R[520..523]
+            and.l   d5,d3                  ; Umlauf bei 2048 Byte
+            load    (a0)+,e3               ; R[524..527]
+            pmulh   (a4)+,e0,e4            ; D[256..259] mal e0, obere Woerter
+            pmulh   (a4)+,e1,e5            ; D[260..263] mal e1, obere Woerter
+            pmulh   (a4)+,e2,e6            ; D[264..267] mal e2, obere Woerter
+            pmulh   (a4)+,e3,e7            ; D[268..271] mal e3, obere Woerter
+            psubw   e4,e8,e8               ; Teilsumme der Spuren 0..3
+            psubw   e5,e9,e9               ; Teilsumme der Spuren 4..7
+            psubw   e6,e10,e10             ; Teilsumme der Spuren 8..11
+            psubw   e7,e11,e11             ; Teilsumme der Spuren 12..15
+            load    (a0)+,e0               ; R[528..531]
+            load    (a0)+,e1               ; R[532..535]
+            load    (a0)+,e2               ; R[536..539]
+            load    (a0)+,e3               ; R[540..543]
+            pmulh   (a4)+,e0,e4            ; D[272..275] mal e0, obere Woerter
+            lea     (a2,d3.l),a0           ; Startadresse des naechsten Taps
+            pmulh   (a4)+,e1,e5            ; D[276..279] mal e1, obere Woerter
+            pmulh   (a4)+,e2,e6            ; D[280..283] mal e2, obere Woerter
+            pmulh   (a4)+,e3,e7            ; D[284..287] mal e3, obere Woerter
+            psubw   e4,e12,e12             ; Teilsumme der Spuren 16..19
+            psubw   e5,e13,e13             ; Teilsumme der Spuren 20..23
+            psubw   e6,e14,e14             ; Teilsumme der Spuren 24..27
+            psubw   e7,e15,e15             ; Teilsumme der Spuren 28..31
 
-; Fensterblock 1 / 15   |   V ab Wort 96   |   D[32..63]   |   addieren
-            load    (a0)+,e0               ; V[96..99] laden
-            add.l   d2,d3                 ; Offset fuer Block 2 vorbereiten
-            load    (a0)+,e1               ; V[100..103] laden
-            load    (a0)+,e2               ; V[104..107] laden
-            and.l   d5,d3                  ; Im 2048-Byte-Ring bleiben
-            load    (a0)+,e3               ; V[108..111] laden
-            pmulh   (a4)+,e0,e4            ; D[32..35] mal e0, oberes Wort
-            pmulh   (a4)+,e1,e5            ; D[36..39] mal e1, oberes Wort
-            pmulh   (a4)+,e2,e6            ; D[40..43] mal e2, oberes Wort
-            pmulh   (a4)+,e3,e7            ; D[44..47] mal e3, oberes Wort
-            paddw   e4,e8,e8               ; Summe[0..3] += e4
-            paddw   e5,e9,e9               ; Summe[4..7] += e5
-            paddw   e6,e10,e10             ; Summe[8..11] += e6
-            paddw   e7,e11,e11             ; Summe[12..15] += e7
-
-            load    (a0)+,e0               ; V[112..115] laden
-            load    (a0)+,e1               ; V[116..119] laden
-            load    (a0)+,e2               ; V[120..123] laden
-            load    (a0)+,e3               ; V[124..127] laden
-            pmulh   (a4)+,e0,e4            ; D[48..51] mal e0, oberes Wort
-            lea     (a2,d3.l),a0           ; a0 zeigt jetzt auf Block 2
-            pmulh   (a4)+,e1,e5            ; D[52..55] mal e1, oberes Wort
-            pmulh   (a4)+,e2,e6            ; D[56..59] mal e2, oberes Wort
-            pmulh   (a4)+,e3,e7            ; D[60..63] mal e3, oberes Wort
-            paddw   e4,e12,e12             ; Summe[16..19] += e4
-            paddw   e5,e13,e13             ; Summe[20..23] += e5
-            paddw   e6,e14,e14             ; Summe[24..27] += e6
-            paddw   e7,e15,e15             ; Summe[28..31] += e7
-
-; Fensterblock 2 / 15   |   V ab Wort 128   |   D[64..95]   |   subtrahieren
-            load    (a0)+,e0               ; V[128..131] laden
-            add.l   d1,d3                 ; Offset fuer Block 3 vorbereiten
-            load    (a0)+,e1               ; V[132..135] laden
-            load    (a0)+,e2               ; V[136..139] laden
-            and.l   d5,d3                  ; Im 2048-Byte-Ring bleiben
-            load    (a0)+,e3               ; V[140..143] laden
-            pmulh   (a4)+,e0,e4            ; D[64..67] mal e0, oberes Wort
-            pmulh   (a4)+,e1,e5            ; D[68..71] mal e1, oberes Wort
-            pmulh   (a4)+,e2,e6            ; D[72..75] mal e2, oberes Wort
-            pmulh   (a4)+,e3,e7            ; D[76..79] mal e3, oberes Wort
-            psubw   e4,e8,e8               ; Summe[0..3] -= e4
-            psubw   e5,e9,e9               ; Summe[4..7] -= e5
-            psubw   e6,e10,e10             ; Summe[8..11] -= e6
-            psubw   e7,e11,e11             ; Summe[12..15] -= e7
-
-            load    (a0)+,e0               ; V[144..147] laden
-            load    (a0)+,e1               ; V[148..151] laden
-            load    (a0)+,e2               ; V[152..155] laden
-            load    (a0)+,e3               ; V[156..159] laden
-            pmulh   (a4)+,e0,e4            ; D[80..83] mal e0, oberes Wort
-            lea     (a2,d3.l),a0           ; a0 zeigt jetzt auf Block 3
-            pmulh   (a4)+,e1,e5            ; D[84..87] mal e1, oberes Wort
-            pmulh   (a4)+,e2,e6            ; D[88..91] mal e2, oberes Wort
-            pmulh   (a4)+,e3,e7            ; D[92..95] mal e3, oberes Wort
-            psubw   e4,e12,e12             ; Summe[16..19] -= e4
-            psubw   e5,e13,e13             ; Summe[20..23] -= e5
-            psubw   e6,e14,e14             ; Summe[24..27] -= e6
-            psubw   e7,e15,e15             ; Summe[28..31] -= e7
-
-; Fensterblock 3 / 15   |   V ab Wort 224   |   D[96..127]   |   subtrahieren
-            load    (a0)+,e0               ; V[224..227] laden
-            add.l   d2,d3                 ; Offset fuer Block 4 vorbereiten
-            load    (a0)+,e1               ; V[228..231] laden
-            load    (a0)+,e2               ; V[232..235] laden
-            and.l   d5,d3                  ; Im 2048-Byte-Ring bleiben
-            load    (a0)+,e3               ; V[236..239] laden
-            pmulh   (a4)+,e0,e4            ; D[96..99] mal e0, oberes Wort
-            pmulh   (a4)+,e1,e5            ; D[100..103] mal e1, oberes Wort
-            pmulh   (a4)+,e2,e6            ; D[104..107] mal e2, oberes Wort
-            pmulh   (a4)+,e3,e7            ; D[108..111] mal e3, oberes Wort
-            psubw   e4,e8,e8               ; Summe[0..3] -= e4
-            psubw   e5,e9,e9               ; Summe[4..7] -= e5
-            psubw   e6,e10,e10             ; Summe[8..11] -= e6
-            psubw   e7,e11,e11             ; Summe[12..15] -= e7
-
-            load    (a0)+,e0               ; V[240..243] laden
-            load    (a0)+,e1               ; V[244..247] laden
-            load    (a0)+,e2               ; V[248..251] laden
-            load    (a0)+,e3               ; V[252..255] laden
-            pmulh   (a4)+,e0,e4            ; D[112..115] mal e0, oberes Wort
-            lea     (a2,d3.l),a0           ; a0 zeigt jetzt auf Block 4
-            pmulh   (a4)+,e1,e5            ; D[116..119] mal e1, oberes Wort
-            pmulh   (a4)+,e2,e6            ; D[120..123] mal e2, oberes Wort
-            pmulh   (a4)+,e3,e7            ; D[124..127] mal e3, oberes Wort
-            psubw   e4,e12,e12             ; Summe[16..19] -= e4
-            psubw   e5,e13,e13             ; Summe[20..23] -= e5
-            psubw   e6,e14,e14             ; Summe[24..27] -= e6
-            psubw   e7,e15,e15             ; Summe[28..31] -= e7
-
-; Fensterblock 4 / 15   |   V ab Wort 256   |   D[128..159]   |   addieren
-            load    (a0)+,e0               ; V[256..259] laden
-            add.l   d1,d3                 ; Offset fuer Block 5 vorbereiten
-            load    (a0)+,e1               ; V[260..263] laden
-            load    (a0)+,e2               ; V[264..267] laden
-            and.l   d5,d3                  ; Im 2048-Byte-Ring bleiben
-            load    (a0)+,e3               ; V[268..271] laden
-            pmulh   (a4)+,e0,e4            ; D[128..131] mal e0, oberes Wort
-            pmulh   (a4)+,e1,e5            ; D[132..135] mal e1, oberes Wort
-            pmulh   (a4)+,e2,e6            ; D[136..139] mal e2, oberes Wort
-            pmulh   (a4)+,e3,e7            ; D[140..143] mal e3, oberes Wort
-            paddw   e4,e8,e8               ; Summe[0..3] += e4
-            paddw   e5,e9,e9               ; Summe[4..7] += e5
-            paddw   e6,e10,e10             ; Summe[8..11] += e6
-            paddw   e7,e11,e11             ; Summe[12..15] += e7
-
-            load    (a0)+,e0               ; V[272..275] laden
-            load    (a0)+,e1               ; V[276..279] laden
-            load    (a0)+,e2               ; V[280..283] laden
-            load    (a0)+,e3               ; V[284..287] laden
-            pmulh   (a4)+,e0,e4            ; D[144..147] mal e0, oberes Wort
-            lea     (a2,d3.l),a0           ; a0 zeigt jetzt auf Block 5
-            pmulh   (a4)+,e1,e5            ; D[148..151] mal e1, oberes Wort
-            pmulh   (a4)+,e2,e6            ; D[152..155] mal e2, oberes Wort
-            pmulh   (a4)+,e3,e7            ; D[156..159] mal e3, oberes Wort
-            paddw   e4,e12,e12             ; Summe[16..19] += e4
-            paddw   e5,e13,e13             ; Summe[20..23] += e5
-            paddw   e6,e14,e14             ; Summe[24..27] += e6
-            paddw   e7,e15,e15             ; Summe[28..31] += e7
-
-; Fensterblock 5 / 15   |   V ab Wort 352   |   D[160..191]   |   addieren
-            load    (a0)+,e0               ; V[352..355] laden
-            add.l   d2,d3                 ; Offset fuer Block 6 vorbereiten
-            load    (a0)+,e1               ; V[356..359] laden
-            load    (a0)+,e2               ; V[360..363] laden
-            and.l   d5,d3                  ; Im 2048-Byte-Ring bleiben
-            load    (a0)+,e3               ; V[364..367] laden
-            pmulh   (a4)+,e0,e4            ; D[160..163] mal e0, oberes Wort
-            pmulh   (a4)+,e1,e5            ; D[164..167] mal e1, oberes Wort
-            pmulh   (a4)+,e2,e6            ; D[168..171] mal e2, oberes Wort
-            pmulh   (a4)+,e3,e7            ; D[172..175] mal e3, oberes Wort
-            paddw   e4,e8,e8               ; Summe[0..3] += e4
-            paddw   e5,e9,e9               ; Summe[4..7] += e5
-            paddw   e6,e10,e10             ; Summe[8..11] += e6
-            paddw   e7,e11,e11             ; Summe[12..15] += e7
-
-            load    (a0)+,e0               ; V[368..371] laden
-            load    (a0)+,e1               ; V[372..375] laden
-            load    (a0)+,e2               ; V[376..379] laden
-            load    (a0)+,e3               ; V[380..383] laden
-            pmulh   (a4)+,e0,e4            ; D[176..179] mal e0, oberes Wort
-            lea     (a2,d3.l),a0           ; a0 zeigt jetzt auf Block 6
-            pmulh   (a4)+,e1,e5            ; D[180..183] mal e1, oberes Wort
-            pmulh   (a4)+,e2,e6            ; D[184..187] mal e2, oberes Wort
-            pmulh   (a4)+,e3,e7            ; D[188..191] mal e3, oberes Wort
-            paddw   e4,e12,e12             ; Summe[16..19] += e4
-            paddw   e5,e13,e13             ; Summe[20..23] += e5
-            paddw   e6,e14,e14             ; Summe[24..27] += e6
-            paddw   e7,e15,e15             ; Summe[28..31] += e7
-
-; Fensterblock 6 / 15   |   V ab Wort 384   |   D[192..223]   |   subtrahieren
-            load    (a0)+,e0               ; V[384..387] laden
-            add.l   d1,d3                 ; Offset fuer Block 7 vorbereiten
-            load    (a0)+,e1               ; V[388..391] laden
-            load    (a0)+,e2               ; V[392..395] laden
-            and.l   d5,d3                  ; Im 2048-Byte-Ring bleiben
-            load    (a0)+,e3               ; V[396..399] laden
-            pmulh   (a4)+,e0,e4            ; D[192..195] mal e0, oberes Wort
-            pmulh   (a4)+,e1,e5            ; D[196..199] mal e1, oberes Wort
-            pmulh   (a4)+,e2,e6            ; D[200..203] mal e2, oberes Wort
-            pmulh   (a4)+,e3,e7            ; D[204..207] mal e3, oberes Wort
-            psubw   e4,e8,e8               ; Summe[0..3] -= e4
-            psubw   e5,e9,e9               ; Summe[4..7] -= e5
-            psubw   e6,e10,e10             ; Summe[8..11] -= e6
-            psubw   e7,e11,e11             ; Summe[12..15] -= e7
-
-            load    (a0)+,e0               ; V[400..403] laden
-            load    (a0)+,e1               ; V[404..407] laden
-            load    (a0)+,e2               ; V[408..411] laden
-            load    (a0)+,e3               ; V[412..415] laden
-            pmulh   (a4)+,e0,e4            ; D[208..211] mal e0, oberes Wort
-            lea     (a2,d3.l),a0           ; a0 zeigt jetzt auf Block 7
-            pmulh   (a4)+,e1,e5            ; D[212..215] mal e1, oberes Wort
-            pmulh   (a4)+,e2,e6            ; D[216..219] mal e2, oberes Wort
-            pmulh   (a4)+,e3,e7            ; D[220..223] mal e3, oberes Wort
-            psubw   e4,e12,e12             ; Summe[16..19] -= e4
-            psubw   e5,e13,e13             ; Summe[20..23] -= e5
-            psubw   e6,e14,e14             ; Summe[24..27] -= e6
-            psubw   e7,e15,e15             ; Summe[28..31] -= e7
-
-; Fensterblock 7 / 15   |   V ab Wort 480   |   D[224..255]   |   subtrahieren
-            load    (a0)+,e0               ; V[480..483] laden
-            add.l   d2,d3                 ; Offset fuer Block 8 vorbereiten
-            load    (a0)+,e1               ; V[484..487] laden
-            load    (a0)+,e2               ; V[488..491] laden
-            and.l   d5,d3                  ; Im 2048-Byte-Ring bleiben
-            load    (a0)+,e3               ; V[492..495] laden
-            pmulh   (a4)+,e0,e4            ; D[224..227] mal e0, oberes Wort
-            pmulh   (a4)+,e1,e5            ; D[228..231] mal e1, oberes Wort
-            pmulh   (a4)+,e2,e6            ; D[232..235] mal e2, oberes Wort
-            pmulh   (a4)+,e3,e7            ; D[236..239] mal e3, oberes Wort
-            psubw   e4,e8,e8               ; Summe[0..3] -= e4
-            psubw   e5,e9,e9               ; Summe[4..7] -= e5
-            psubw   e6,e10,e10             ; Summe[8..11] -= e6
-            psubw   e7,e11,e11             ; Summe[12..15] -= e7
-
-            load    (a0)+,e0               ; V[496..499] laden
-            load    (a0)+,e1               ; V[500..503] laden
-            load    (a0)+,e2               ; V[504..507] laden
-            load    (a0)+,e3               ; V[508..511] laden
-            pmulh   (a4)+,e0,e4            ; D[240..243] mal e0, oberes Wort
-            lea     (a2,d3.l),a0           ; a0 zeigt jetzt auf Block 8
-            pmulh   (a4)+,e1,e5            ; D[244..247] mal e1, oberes Wort
-            pmulh   (a4)+,e2,e6            ; D[248..251] mal e2, oberes Wort
-            pmulh   (a4)+,e3,e7            ; D[252..255] mal e3, oberes Wort
-            psubw   e4,e12,e12             ; Summe[16..19] -= e4
-            psubw   e5,e13,e13             ; Summe[20..23] -= e5
-            psubw   e6,e14,e14             ; Summe[24..27] -= e6
-            psubw   e7,e15,e15             ; Summe[28..31] -= e7
-
-; Fensterblock 8 / 15   |   V ab Wort 512   |   D[256..287]   |   addieren
-            load    (a0)+,e0               ; V[512..515] laden
-            add.l   d1,d3                 ; Offset fuer Block 9 vorbereiten
-            load    (a0)+,e1               ; V[516..519] laden
-            load    (a0)+,e2               ; V[520..523] laden
-            and.l   d5,d3                  ; Im 2048-Byte-Ring bleiben
-            load    (a0)+,e3               ; V[524..527] laden
-            pmulh   (a4)+,e0,e4            ; D[256..259] mal e0, oberes Wort
-            pmulh   (a4)+,e1,e5            ; D[260..263] mal e1, oberes Wort
-            pmulh   (a4)+,e2,e6            ; D[264..267] mal e2, oberes Wort
-            pmulh   (a4)+,e3,e7            ; D[268..271] mal e3, oberes Wort
-            paddw   e4,e8,e8               ; Summe[0..3] += e4
-            paddw   e5,e9,e9               ; Summe[4..7] += e5
-            paddw   e6,e10,e10             ; Summe[8..11] += e6
-            paddw   e7,e11,e11             ; Summe[12..15] += e7
-
-            load    (a0)+,e0               ; V[528..531] laden
-            load    (a0)+,e1               ; V[532..535] laden
-            load    (a0)+,e2               ; V[536..539] laden
-            load    (a0)+,e3               ; V[540..543] laden
-            pmulh   (a4)+,e0,e4            ; D[272..275] mal e0, oberes Wort
-            lea     (a2,d3.l),a0           ; a0 zeigt jetzt auf Block 9
-            pmulh   (a4)+,e1,e5            ; D[276..279] mal e1, oberes Wort
-            pmulh   (a4)+,e2,e6            ; D[280..283] mal e2, oberes Wort
-            pmulh   (a4)+,e3,e7            ; D[284..287] mal e3, oberes Wort
-            paddw   e4,e12,e12             ; Summe[16..19] += e4
-            paddw   e5,e13,e13             ; Summe[20..23] += e5
-            paddw   e6,e14,e14             ; Summe[24..27] += e6
-            paddw   e7,e15,e15             ; Summe[28..31] += e7
-
-; Fensterblock 9 / 15   |   V ab Wort 608   |   D[288..319]   |   addieren
-            load    (a0)+,e0               ; V[608..611] laden
-            add.l   d2,d3                 ; Offset fuer Block 10 vorbereiten
-            load    (a0)+,e1               ; V[612..615] laden
-            load    (a0)+,e2               ; V[616..619] laden
-            and.l   d5,d3                  ; Im 2048-Byte-Ring bleiben
-            load    (a0)+,e3               ; V[620..623] laden
-            pmulh   (a4)+,e0,e4            ; D[288..291] mal e0, oberes Wort
-            pmulh   (a4)+,e1,e5            ; D[292..295] mal e1, oberes Wort
-            pmulh   (a4)+,e2,e6            ; D[296..299] mal e2, oberes Wort
-            pmulh   (a4)+,e3,e7            ; D[300..303] mal e3, oberes Wort
-            paddw   e4,e8,e8               ; Summe[0..3] += e4
-            paddw   e5,e9,e9               ; Summe[4..7] += e5
-            paddw   e6,e10,e10             ; Summe[8..11] += e6
-            paddw   e7,e11,e11             ; Summe[12..15] += e7
-
-            load    (a0)+,e0               ; V[624..627] laden
-            load    (a0)+,e1               ; V[628..631] laden
-            load    (a0)+,e2               ; V[632..635] laden
-            load    (a0)+,e3               ; V[636..639] laden
-            pmulh   (a4)+,e0,e4            ; D[304..307] mal e0, oberes Wort
-            lea     (a2,d3.l),a0           ; a0 zeigt jetzt auf Block 10
-            pmulh   (a4)+,e1,e5            ; D[308..311] mal e1, oberes Wort
-            pmulh   (a4)+,e2,e6            ; D[312..315] mal e2, oberes Wort
-            pmulh   (a4)+,e3,e7            ; D[316..319] mal e3, oberes Wort
-            paddw   e4,e12,e12             ; Summe[16..19] += e4
-            paddw   e5,e13,e13             ; Summe[20..23] += e5
-            paddw   e6,e14,e14             ; Summe[24..27] += e6
-            paddw   e7,e15,e15             ; Summe[28..31] += e7
-
-; Fensterblock 10 / 15   |   V ab Wort 640   |   D[320..351]   |   subtrahieren
-            load    (a0)+,e0               ; V[640..643] laden
-            add.l   d1,d3                 ; Offset fuer Block 11 vorbereiten
-            load    (a0)+,e1               ; V[644..647] laden
-            load    (a0)+,e2               ; V[648..651] laden
-            and.l   d5,d3                  ; Im 2048-Byte-Ring bleiben
-            load    (a0)+,e3               ; V[652..655] laden
-            pmulh   (a4)+,e0,e4            ; D[320..323] mal e0, oberes Wort
-            pmulh   (a4)+,e1,e5            ; D[324..327] mal e1, oberes Wort
-            pmulh   (a4)+,e2,e6            ; D[328..331] mal e2, oberes Wort
-            pmulh   (a4)+,e3,e7            ; D[332..335] mal e3, oberes Wort
-            psubw   e4,e8,e8               ; Summe[0..3] -= e4
-            psubw   e5,e9,e9               ; Summe[4..7] -= e5
-            psubw   e6,e10,e10             ; Summe[8..11] -= e6
-            psubw   e7,e11,e11             ; Summe[12..15] -= e7
-
-            load    (a0)+,e0               ; V[656..659] laden
-            load    (a0)+,e1               ; V[660..663] laden
-            load    (a0)+,e2               ; V[664..667] laden
-            load    (a0)+,e3               ; V[668..671] laden
-            pmulh   (a4)+,e0,e4            ; D[336..339] mal e0, oberes Wort
-            lea     (a2,d3.l),a0           ; a0 zeigt jetzt auf Block 11
-            pmulh   (a4)+,e1,e5            ; D[340..343] mal e1, oberes Wort
-            pmulh   (a4)+,e2,e6            ; D[344..347] mal e2, oberes Wort
-            pmulh   (a4)+,e3,e7            ; D[348..351] mal e3, oberes Wort
-            psubw   e4,e12,e12             ; Summe[16..19] -= e4
-            psubw   e5,e13,e13             ; Summe[20..23] -= e5
-            psubw   e6,e14,e14             ; Summe[24..27] -= e6
-            psubw   e7,e15,e15             ; Summe[28..31] -= e7
-
-; Fensterblock 11 / 15   |   V ab Wort 736   |   D[352..383]   |   subtrahieren
-            load    (a0)+,e0               ; V[736..739] laden
-            add.l   d2,d3                 ; Offset fuer Block 12 vorbereiten
-            load    (a0)+,e1               ; V[740..743] laden
-            load    (a0)+,e2               ; V[744..747] laden
-            and.l   d5,d3                  ; Im 2048-Byte-Ring bleiben
-            load    (a0)+,e3               ; V[748..751] laden
-            pmulh   (a4)+,e0,e4            ; D[352..355] mal e0, oberes Wort
-            pmulh   (a4)+,e1,e5            ; D[356..359] mal e1, oberes Wort
-            pmulh   (a4)+,e2,e6            ; D[360..363] mal e2, oberes Wort
-            pmulh   (a4)+,e3,e7            ; D[364..367] mal e3, oberes Wort
-            psubw   e4,e8,e8               ; Summe[0..3] -= e4
-            psubw   e5,e9,e9               ; Summe[4..7] -= e5
-            psubw   e6,e10,e10             ; Summe[8..11] -= e6
-            psubw   e7,e11,e11             ; Summe[12..15] -= e7
-
-            load    (a0)+,e0               ; V[752..755] laden
-            load    (a0)+,e1               ; V[756..759] laden
-            load    (a0)+,e2               ; V[760..763] laden
-            load    (a0)+,e3               ; V[764..767] laden
-            pmulh   (a4)+,e0,e4            ; D[368..371] mal e0, oberes Wort
-            lea     (a2,d3.l),a0           ; a0 zeigt jetzt auf Block 12
-            pmulh   (a4)+,e1,e5            ; D[372..375] mal e1, oberes Wort
-            pmulh   (a4)+,e2,e6            ; D[376..379] mal e2, oberes Wort
-            pmulh   (a4)+,e3,e7            ; D[380..383] mal e3, oberes Wort
-            psubw   e4,e12,e12             ; Summe[16..19] -= e4
-            psubw   e5,e13,e13             ; Summe[20..23] -= e5
-            psubw   e6,e14,e14             ; Summe[24..27] -= e6
-            psubw   e7,e15,e15             ; Summe[28..31] -= e7
-
-; Fensterblock 12 / 15   |   V ab Wort 768   |   D[384..415]   |   addieren
-            load    (a0)+,e0               ; V[768..771] laden
-            add.l   d1,d3                 ; Offset fuer Block 13 vorbereiten
-            load    (a0)+,e1               ; V[772..775] laden
-            load    (a0)+,e2               ; V[776..779] laden
-            and.l   d5,d3                  ; Im 2048-Byte-Ring bleiben
-            load    (a0)+,e3               ; V[780..783] laden
-            pmulh   (a4)+,e0,e4            ; D[384..387] mal e0, oberes Wort
-            pmulh   (a4)+,e1,e5            ; D[388..391] mal e1, oberes Wort
-            pmulh   (a4)+,e2,e6            ; D[392..395] mal e2, oberes Wort
-            pmulh   (a4)+,e3,e7            ; D[396..399] mal e3, oberes Wort
-            paddw   e4,e8,e8               ; Summe[0..3] += e4
-            paddw   e5,e9,e9               ; Summe[4..7] += e5
-            paddw   e6,e10,e10             ; Summe[8..11] += e6
-            paddw   e7,e11,e11             ; Summe[12..15] += e7
-
-            load    (a0)+,e0               ; V[784..787] laden
-            load    (a0)+,e1               ; V[788..791] laden
-            load    (a0)+,e2               ; V[792..795] laden
-            load    (a0)+,e3               ; V[796..799] laden
-            pmulh   (a4)+,e0,e4            ; D[400..403] mal e0, oberes Wort
-            lea     (a2,d3.l),a0           ; a0 zeigt jetzt auf Block 13
-            pmulh   (a4)+,e1,e5            ; D[404..407] mal e1, oberes Wort
-            pmulh   (a4)+,e2,e6            ; D[408..411] mal e2, oberes Wort
-            pmulh   (a4)+,e3,e7            ; D[412..415] mal e3, oberes Wort
-            paddw   e4,e12,e12             ; Summe[16..19] += e4
-            paddw   e5,e13,e13             ; Summe[20..23] += e5
-            paddw   e6,e14,e14             ; Summe[24..27] += e6
-            paddw   e7,e15,e15             ; Summe[28..31] += e7
-
-; Fensterblock 13 / 15   |   V ab Wort 864   |   D[416..447]   |   addieren
-            load    (a0)+,e0               ; V[864..867] laden
-            add.l   d2,d3                 ; Offset fuer Block 14 vorbereiten
-            load    (a0)+,e1               ; V[868..871] laden
-            load    (a0)+,e2               ; V[872..875] laden
-            and.l   d5,d3                  ; Im 2048-Byte-Ring bleiben
-            load    (a0)+,e3               ; V[876..879] laden
-            pmulh   (a4)+,e0,e4            ; D[416..419] mal e0, oberes Wort
-            pmulh   (a4)+,e1,e5            ; D[420..423] mal e1, oberes Wort
-            pmulh   (a4)+,e2,e6            ; D[424..427] mal e2, oberes Wort
-            pmulh   (a4)+,e3,e7            ; D[428..431] mal e3, oberes Wort
-            paddw   e4,e8,e8               ; Summe[0..3] += e4
-            paddw   e5,e9,e9               ; Summe[4..7] += e5
-            paddw   e6,e10,e10             ; Summe[8..11] += e6
-            paddw   e7,e11,e11             ; Summe[12..15] += e7
-
-            load    (a0)+,e0               ; V[880..883] laden
-            load    (a0)+,e1               ; V[884..887] laden
-            load    (a0)+,e2               ; V[888..891] laden
-            load    (a0)+,e3               ; V[892..895] laden
-            pmulh   (a4)+,e0,e4            ; D[432..435] mal e0, oberes Wort
-            lea     (a2,d3.l),a0           ; a0 zeigt jetzt auf Block 14
-            pmulh   (a4)+,e1,e5            ; D[436..439] mal e1, oberes Wort
-            pmulh   (a4)+,e2,e6            ; D[440..443] mal e2, oberes Wort
-            pmulh   (a4)+,e3,e7            ; D[444..447] mal e3, oberes Wort
-            paddw   e4,e12,e12             ; Summe[16..19] += e4
-            paddw   e5,e13,e13             ; Summe[20..23] += e5
-            paddw   e6,e14,e14             ; Summe[24..27] += e6
-            paddw   e7,e15,e15             ; Summe[28..31] += e7
-
-; Fensterblock 14 / 15   |   V ab Wort 896   |   D[448..479]   |   subtrahieren
-            load    (a0)+,e0               ; V[896..899] laden
-            add.l   d1,d3                 ; Offset fuer Block 15 vorbereiten
-            load    (a0)+,e1               ; V[900..903] laden
-            load    (a0)+,e2               ; V[904..907] laden
-            and.l   d5,d3                  ; Im 2048-Byte-Ring bleiben
-            load    (a0)+,e3               ; V[908..911] laden
-            pmulh   (a4)+,e0,e4            ; D[448..451] mal e0, oberes Wort
-            pmulh   (a4)+,e1,e5            ; D[452..455] mal e1, oberes Wort
-            pmulh   (a4)+,e2,e6            ; D[456..459] mal e2, oberes Wort
-            pmulh   (a4)+,e3,e7            ; D[460..463] mal e3, oberes Wort
-            psubw   e4,e8,e8               ; Summe[0..3] -= e4
-            psubw   e5,e9,e9               ; Summe[4..7] -= e5
-            psubw   e6,e10,e10             ; Summe[8..11] -= e6
-            psubw   e7,e11,e11             ; Summe[12..15] -= e7
-
-            load    (a0)+,e0               ; V[912..915] laden
-            load    (a0)+,e1               ; V[916..919] laden
-            load    (a0)+,e2               ; V[920..923] laden
-            load    (a0)+,e3               ; V[924..927] laden
-            pmulh   (a4)+,e0,e4            ; D[464..467] mal e0, oberes Wort
-            lea     (a2,d3.l),a0           ; a0 zeigt jetzt auf Block 15
-            pmulh   (a4)+,e1,e5            ; D[468..471] mal e1, oberes Wort
-            pmulh   (a4)+,e2,e6            ; D[472..475] mal e2, oberes Wort
-            pmulh   (a4)+,e3,e7            ; D[476..479] mal e3, oberes Wort
-            psubw   e4,e12,e12             ; Summe[16..19] -= e4
-            psubw   e5,e13,e13             ; Summe[20..23] -= e5
-            psubw   e6,e14,e14             ; Summe[24..27] -= e6
-            psubw   e7,e15,e15             ; Summe[28..31] -= e7
-
-; Fensterblock 15 / 15   |   V ab Wort 992   |   D[480..511]   |   subtrahieren
-            load    (a0)+,e0               ; V[992..995] laden
-            load    (a0)+,e1               ; V[996..999] laden
-            load    (a0)+,e2               ; V[1000..1003] laden
-            load    (a0)+,e3               ; V[1004..1007] laden
-            pmulh   (a4)+,e0,e4            ; D[480..483] mal e0, oberes Wort
-            pmulh   (a4)+,e1,e5            ; D[484..487] mal e1, oberes Wort
-            pmulh   (a4)+,e2,e6            ; D[488..491] mal e2, oberes Wort
-            pmulh   (a4)+,e3,e7            ; D[492..495] mal e3, oberes Wort
-            psubw   e4,e8,e8               ; Summe[0..3] -= e4
-            psubw   e5,e9,e9               ; Summe[4..7] -= e5
-            psubw   e6,e10,e10             ; Summe[8..11] -= e6
-            psubw   e7,e11,e11             ; Summe[12..15] -= e7
-
-            load    (a0)+,e0               ; V[1008..1011] laden
-            load    (a0)+,e1               ; V[1012..1015] laden
-            load    (a0)+,e2               ; V[1016..1019] laden
-            load    (a0)+,e3               ; V[1020..1023] laden
-            pmulh   (a4)+,e0,e4            ; D[496..499] mal e0, oberes Wort
-            pmulh   (a4)+,e1,e5            ; D[500..503] mal e1, oberes Wort
-            pmulh   (a4)+,e2,e6            ; D[504..507] mal e2, oberes Wort
-            pmulh   (a4)+,e3,e7            ; D[508..511] mal e3, oberes Wort
-            psubw   e4,e12,e12             ; Summe[16..19] -= e4
-            psubw   e5,e13,e13             ; Summe[20..23] -= e5
-            psubw   e6,e14,e14             ; Summe[24..27] -= e6
-            psubw   e7,e15,e15             ; Summe[28..31] -= e7
-
-; 7   PCM ausgeben. Die Library schreibt jeden Kanal in einen eigenen Puffer.
-            movea.l a6,a0                  ; Schreibadresse dieses Blocks
-            adda.l  80(sp),a6              ; Naechsten PCM-Block vorbereiten
-            lea     64(a5),a5              ; Naechste 32 Eingabewerte
-            move.l  84(sp),d6              ; Abstand zweier Ausgabewerte in Byte
-            cmpi.l  #2,d6                  ; 2 Byte bedeutet direkt aufeinanderfolgende Werte
-            bne.w   .fa_out_strided        ; Sonst einzeln mit Abstand schreiben
-
-; 7a  Zusammenhaengende Ausgabe. Vor der Multiplikation auf -512..511 begrenzen.
-; Nach dem Skalieren reicht dieser Pfad von -32768 bis +32704.
-.fa_out_mono:
-            lea     .fa_clamp_consts(pc),a1
-            load    (a1)+,e1               ; Obergrenze +511
-            load    (a1)+,e2               ; Untergrenze -512
-            load    (a1),e3                ; Faktor 64 je Spur
+; Tap 9 | R[608..639] | Q14 | subtrahieren
+            load    (a0)+,e0               ; R[608..611]
+            add.l   d2,d3                  ; Offset fuer Tap 10
+            load    (a0)+,e1               ; R[612..615]
+            load    (a0)+,e2               ; R[616..619]
+            and.l   d5,d3                  ; Umlauf bei 2048 Byte
+            load    (a0)+,e3               ; R[620..623]
+            pmulh   (a4)+,e0,e4            ; D[288..291] mal e0, obere Woerter
+            pmulh   (a4)+,e1,e5            ; D[292..295] mal e1, obere Woerter
+            pmulh   (a4)+,e2,e6            ; D[296..299] mal e2, obere Woerter
+            pmulh   (a4)+,e3,e7            ; D[300..303] mal e3, obere Woerter
+            psubw   e4,e8,e8               ; Teilsumme der Spuren 0..3
+            psubw   e5,e9,e9               ; Teilsumme der Spuren 4..7
+            psubw   e6,e10,e10             ; Teilsumme der Spuren 8..11
+            psubw   e7,e11,e11             ; Teilsumme der Spuren 12..15
+            load    (a0)+,e0               ; R[624..627]
+            load    (a0)+,e1               ; R[628..631]
+            load    (a0)+,e2               ; R[632..635]
+            load    (a0)+,e3               ; R[636..639]
+            pmulh   (a4)+,e0,e4            ; D[304..307] mal e0, obere Woerter
+            lea     (a2,d3.l),a0           ; Startadresse des naechsten Taps
+            pmulh   (a4)+,e1,e5            ; D[308..311] mal e1, obere Woerter
+            pmulh   (a4)+,e2,e6            ; D[312..315] mal e2, obere Woerter
+            pmulh   (a4)+,e3,e7            ; D[316..319] mal e3, obere Woerter
+            psubw   e4,e12,e12             ; Teilsumme der Spuren 16..19
+            psubw   e5,e13,e13             ; Teilsumme der Spuren 20..23
+            psubw   e6,e14,e14             ; Teilsumme der Spuren 24..27
+            psubw   e7,e15,e15             ; Teilsumme der Spuren 28..31
+            ; Die aeusseren Taps koennen eine begrenzte Summe nicht
+            ; mehr in den PCM-Bereich zurueckholen (tests/window.py).
+            movea.l a3,a1
+            load    (a1)+,e1            ; [4096 x4]
+            load    (a1)+,e2            ; [-4096 x4]
+            load    (a1)+,e3            ; [-4 x4], a1 zeigt jetzt auf .fa_clamp_consts
 
             pminsw  e1,e8,e8
             pminsw  e1,e9,e9
@@ -940,14 +572,403 @@ _mp3_filterbank_18_ammx:
             pmaxsw  e2,e14,e14
             pmaxsw  e2,e15,e15
 
-            dc.w    $fecb,$001b            ; mullw e3,e8,e8   (mal 64)
-            dc.w    $fecb,$111b            ; mullw e3,e9,e9   (mal 64)
-            dc.w    $fecb,$221b            ; mullw e3,e10,e10   (mal 64)
-            dc.w    $fecb,$331b            ; mullw e3,e11,e11   (mal 64)
-            dc.w    $fecb,$441b            ; mullw e3,e12,e12   (mal 64)
-            dc.w    $fecb,$551b            ; mullw e3,e13,e13   (mal 64)
-            dc.w    $fecb,$661b            ; mullw e3,e14,e14   (mal 64)
-            dc.w    $fecb,$771b            ; mullw e3,e15,e15   (mal 64)
+            ; Q14 -> Q16. Erst begrenzen, dann ohne Ueberlauf vervierfachen.
+            dc.w    $fecb,$001b         ; mullw e3,e8,e8
+            dc.w    $fecb,$111b         ; mullw e3,e9,e9
+            dc.w    $fecb,$221b         ; mullw e3,e10,e10
+            dc.w    $fecb,$331b         ; mullw e3,e11,e11
+            dc.w    $fecb,$441b         ; mullw e3,e12,e12
+            dc.w    $fecb,$551b         ; mullw e3,e13,e13
+            dc.w    $fecb,$661b         ; mullw e3,e14,e14
+            dc.w    $fecb,$771b         ; mullw e3,e15,e15
+
+; Tap 10 | R[640..671] | Q16 | subtrahieren
+            load    (a0)+,e0               ; R[640..643]
+            add.l   d1,d3                  ; Offset fuer Tap 11
+            load    (a0)+,e1               ; R[644..647]
+            load    (a0)+,e2               ; R[648..651]
+            and.l   d5,d3                  ; Umlauf bei 2048 Byte
+            load    (a0)+,e3               ; R[652..655]
+            pmulh   (a4)+,e0,e4            ; D[320..323] mal e0, obere Woerter
+            pmulh   (a4)+,e1,e5            ; D[324..327] mal e1, obere Woerter
+            pmulh   (a4)+,e2,e6            ; D[328..331] mal e2, obere Woerter
+            pmulh   (a4)+,e3,e7            ; D[332..335] mal e3, obere Woerter
+            psubw   e4,e8,e8               ; Teilsumme der Spuren 0..3
+            psubw   e5,e9,e9               ; Teilsumme der Spuren 4..7
+            psubw   e6,e10,e10             ; Teilsumme der Spuren 8..11
+            psubw   e7,e11,e11             ; Teilsumme der Spuren 12..15
+            load    (a0)+,e0               ; R[656..659]
+            load    (a0)+,e1               ; R[660..663]
+            load    (a0)+,e2               ; R[664..667]
+            load    (a0)+,e3               ; R[668..671]
+            pmulh   (a4)+,e0,e4            ; D[336..339] mal e0, obere Woerter
+            lea     (a2,d3.l),a0           ; Startadresse des naechsten Taps
+            pmulh   (a4)+,e1,e5            ; D[340..343] mal e1, obere Woerter
+            pmulh   (a4)+,e2,e6            ; D[344..347] mal e2, obere Woerter
+            pmulh   (a4)+,e3,e7            ; D[348..351] mal e3, obere Woerter
+            psubw   e4,e12,e12             ; Teilsumme der Spuren 16..19
+            psubw   e5,e13,e13             ; Teilsumme der Spuren 20..23
+            psubw   e6,e14,e14             ; Teilsumme der Spuren 24..27
+            psubw   e7,e15,e15             ; Teilsumme der Spuren 28..31
+
+; Tap 11 | R[736..767] | Q16 | subtrahieren
+            load    (a0)+,e0               ; R[736..739]
+            add.l   d2,d3                  ; Offset fuer Tap 12
+            load    (a0)+,e1               ; R[740..743]
+            load    (a0)+,e2               ; R[744..747]
+            and.l   d5,d3                  ; Umlauf bei 2048 Byte
+            load    (a0)+,e3               ; R[748..751]
+            pmulh   (a4)+,e0,e4            ; D[352..355] mal e0, obere Woerter
+            pmulh   (a4)+,e1,e5            ; D[356..359] mal e1, obere Woerter
+            pmulh   (a4)+,e2,e6            ; D[360..363] mal e2, obere Woerter
+            pmulh   (a4)+,e3,e7            ; D[364..367] mal e3, obere Woerter
+            psubw   e4,e8,e8               ; Teilsumme der Spuren 0..3
+            psubw   e5,e9,e9               ; Teilsumme der Spuren 4..7
+            psubw   e6,e10,e10             ; Teilsumme der Spuren 8..11
+            psubw   e7,e11,e11             ; Teilsumme der Spuren 12..15
+            load    (a0)+,e0               ; R[752..755]
+            load    (a0)+,e1               ; R[756..759]
+            load    (a0)+,e2               ; R[760..763]
+            load    (a0)+,e3               ; R[764..767]
+            pmulh   (a4)+,e0,e4            ; D[368..371] mal e0, obere Woerter
+            lea     (a2,d3.l),a0           ; Startadresse des naechsten Taps
+            pmulh   (a4)+,e1,e5            ; D[372..375] mal e1, obere Woerter
+            pmulh   (a4)+,e2,e6            ; D[376..379] mal e2, obere Woerter
+            pmulh   (a4)+,e3,e7            ; D[380..383] mal e3, obere Woerter
+            psubw   e4,e12,e12             ; Teilsumme der Spuren 16..19
+            psubw   e5,e13,e13             ; Teilsumme der Spuren 20..23
+            psubw   e6,e14,e14             ; Teilsumme der Spuren 24..27
+            psubw   e7,e15,e15             ; Teilsumme der Spuren 28..31
+
+; Tap 12 | R[768..799] | Q16 | addieren
+            load    (a0)+,e0               ; R[768..771]
+            add.l   d1,d3                  ; Offset fuer Tap 13
+            load    (a0)+,e1               ; R[772..775]
+            load    (a0)+,e2               ; R[776..779]
+            and.l   d5,d3                  ; Umlauf bei 2048 Byte
+            load    (a0)+,e3               ; R[780..783]
+            pmulh   (a4)+,e0,e4            ; D[384..387] mal e0, obere Woerter
+            pmulh   (a4)+,e1,e5            ; D[388..391] mal e1, obere Woerter
+            pmulh   (a4)+,e2,e6            ; D[392..395] mal e2, obere Woerter
+            pmulh   (a4)+,e3,e7            ; D[396..399] mal e3, obere Woerter
+            paddw   e4,e8,e8               ; Teilsumme der Spuren 0..3
+            paddw   e5,e9,e9               ; Teilsumme der Spuren 4..7
+            paddw   e6,e10,e10             ; Teilsumme der Spuren 8..11
+            paddw   e7,e11,e11             ; Teilsumme der Spuren 12..15
+            load    (a0)+,e0               ; R[784..787]
+            load    (a0)+,e1               ; R[788..791]
+            load    (a0)+,e2               ; R[792..795]
+            load    (a0)+,e3               ; R[796..799]
+            pmulh   (a4)+,e0,e4            ; D[400..403] mal e0, obere Woerter
+            lea     (a2,d3.l),a0           ; Startadresse des naechsten Taps
+            pmulh   (a4)+,e1,e5            ; D[404..407] mal e1, obere Woerter
+            pmulh   (a4)+,e2,e6            ; D[408..411] mal e2, obere Woerter
+            pmulh   (a4)+,e3,e7            ; D[412..415] mal e3, obere Woerter
+            paddw   e4,e12,e12             ; Teilsumme der Spuren 16..19
+            paddw   e5,e13,e13             ; Teilsumme der Spuren 20..23
+            paddw   e6,e14,e14             ; Teilsumme der Spuren 24..27
+            paddw   e7,e15,e15             ; Teilsumme der Spuren 28..31
+
+; Tap 13 | R[864..895] | Q16 | addieren
+            load    (a0)+,e0               ; R[864..867]
+            add.l   d2,d3                  ; Offset fuer Tap 14
+            load    (a0)+,e1               ; R[868..871]
+            load    (a0)+,e2               ; R[872..875]
+            and.l   d5,d3                  ; Umlauf bei 2048 Byte
+            load    (a0)+,e3               ; R[876..879]
+            pmulh   (a4)+,e0,e4            ; D[416..419] mal e0, obere Woerter
+            pmulh   (a4)+,e1,e5            ; D[420..423] mal e1, obere Woerter
+            pmulh   (a4)+,e2,e6            ; D[424..427] mal e2, obere Woerter
+            pmulh   (a4)+,e3,e7            ; D[428..431] mal e3, obere Woerter
+            paddw   e4,e8,e8               ; Teilsumme der Spuren 0..3
+            paddw   e5,e9,e9               ; Teilsumme der Spuren 4..7
+            paddw   e6,e10,e10             ; Teilsumme der Spuren 8..11
+            paddw   e7,e11,e11             ; Teilsumme der Spuren 12..15
+            load    (a0)+,e0               ; R[880..883]
+            load    (a0)+,e1               ; R[884..887]
+            load    (a0)+,e2               ; R[888..891]
+            load    (a0)+,e3               ; R[892..895]
+            pmulh   (a4)+,e0,e4            ; D[432..435] mal e0, obere Woerter
+            lea     (a2,d3.l),a0           ; Startadresse des naechsten Taps
+            pmulh   (a4)+,e1,e5            ; D[436..439] mal e1, obere Woerter
+            pmulh   (a4)+,e2,e6            ; D[440..443] mal e2, obere Woerter
+            pmulh   (a4)+,e3,e7            ; D[444..447] mal e3, obere Woerter
+            paddw   e4,e12,e12             ; Teilsumme der Spuren 16..19
+            paddw   e5,e13,e13             ; Teilsumme der Spuren 20..23
+            paddw   e6,e14,e14             ; Teilsumme der Spuren 24..27
+            paddw   e7,e15,e15             ; Teilsumme der Spuren 28..31
+
+; Tap 14 | R[896..927] | Q16 | subtrahieren
+            load    (a0)+,e0               ; R[896..899]
+            add.l   d1,d3                  ; Offset fuer Tap 15
+            load    (a0)+,e1               ; R[900..903]
+            load    (a0)+,e2               ; R[904..907]
+            and.l   d5,d3                  ; Umlauf bei 2048 Byte
+            load    (a0)+,e3               ; R[908..911]
+            pmulh   (a4)+,e0,e4            ; D[448..451] mal e0, obere Woerter
+            pmulh   (a4)+,e1,e5            ; D[452..455] mal e1, obere Woerter
+            pmulh   (a4)+,e2,e6            ; D[456..459] mal e2, obere Woerter
+            pmulh   (a4)+,e3,e7            ; D[460..463] mal e3, obere Woerter
+            psubw   e4,e8,e8               ; Teilsumme der Spuren 0..3
+            psubw   e5,e9,e9               ; Teilsumme der Spuren 4..7
+            psubw   e6,e10,e10             ; Teilsumme der Spuren 8..11
+            psubw   e7,e11,e11             ; Teilsumme der Spuren 12..15
+            load    (a0)+,e0               ; R[912..915]
+            load    (a0)+,e1               ; R[916..919]
+            load    (a0)+,e2               ; R[920..923]
+            load    (a0)+,e3               ; R[924..927]
+            pmulh   (a4)+,e0,e4            ; D[464..467] mal e0, obere Woerter
+            lea     (a2,d3.l),a0           ; Startadresse des naechsten Taps
+            pmulh   (a4)+,e1,e5            ; D[468..471] mal e1, obere Woerter
+            pmulh   (a4)+,e2,e6            ; D[472..475] mal e2, obere Woerter
+            pmulh   (a4)+,e3,e7            ; D[476..479] mal e3, obere Woerter
+            psubw   e4,e12,e12             ; Teilsumme der Spuren 16..19
+            psubw   e5,e13,e13             ; Teilsumme der Spuren 20..23
+            psubw   e6,e14,e14             ; Teilsumme der Spuren 24..27
+            psubw   e7,e15,e15             ; Teilsumme der Spuren 28..31
+
+; Tap 15 | R[992..1023] | Q16 | subtrahieren
+            load    (a0)+,e0               ; R[992..995]
+            add.l   d2,d3                  ; Offset fuer Tap 0
+            load    (a0)+,e1               ; R[996..999]
+            load    (a0)+,e2               ; R[1000..1003]
+            and.l   d5,d3                  ; Umlauf bei 2048 Byte
+            load    (a0)+,e3               ; R[1004..1007]
+            pmulh   (a4)+,e0,e4            ; D[480..483] mal e0, obere Woerter
+            pmulh   (a4)+,e1,e5            ; D[484..487] mal e1, obere Woerter
+            pmulh   (a4)+,e2,e6            ; D[488..491] mal e2, obere Woerter
+            pmulh   (a4)+,e3,e7            ; D[492..495] mal e3, obere Woerter
+            psubw   e4,e8,e8               ; Teilsumme der Spuren 0..3
+            psubw   e5,e9,e9               ; Teilsumme der Spuren 4..7
+            psubw   e6,e10,e10             ; Teilsumme der Spuren 8..11
+            psubw   e7,e11,e11             ; Teilsumme der Spuren 12..15
+            load    (a0)+,e0               ; R[1008..1011]
+            load    (a0)+,e1               ; R[1012..1015]
+            load    (a0)+,e2               ; R[1016..1019]
+            load    (a0)+,e3               ; R[1020..1023]
+            pmulh   (a4)+,e0,e4            ; D[496..499] mal e0, obere Woerter
+            lea     (a2,d3.l),a0           ; Startadresse des naechsten Taps
+            pmulh   (a4)+,e1,e5            ; D[500..503] mal e1, obere Woerter
+            pmulh   (a4)+,e2,e6            ; D[504..507] mal e2, obere Woerter
+            pmulh   (a4)+,e3,e7            ; D[508..511] mal e3, obere Woerter
+            psubw   e4,e12,e12             ; Teilsumme der Spuren 16..19
+            psubw   e5,e13,e13             ; Teilsumme der Spuren 20..23
+            psubw   e6,e14,e14             ; Teilsumme der Spuren 24..27
+            psubw   e7,e15,e15             ; Teilsumme der Spuren 28..31
+
+; Tap 0 | R[0..31] | Q16 | addieren
+            load    (a0)+,e0               ; R[0..3]
+            add.l   d1,d3                  ; Offset fuer Tap 1
+            load    (a0)+,e1               ; R[4..7]
+            load    (a0)+,e2               ; R[8..11]
+            and.l   d5,d3                  ; Umlauf bei 2048 Byte
+            load    (a0)+,e3               ; R[12..15]
+            pmulh   (a4)+,e0,e4            ; D[0..3] mal e0, obere Woerter
+            pmulh   (a4)+,e1,e5            ; D[4..7] mal e1, obere Woerter
+            pmulh   (a4)+,e2,e6            ; D[8..11] mal e2, obere Woerter
+            pmulh   (a4)+,e3,e7            ; D[12..15] mal e3, obere Woerter
+            paddw   e4,e8,e8               ; Teilsumme der Spuren 0..3
+            paddw   e5,e9,e9               ; Teilsumme der Spuren 4..7
+            paddw   e6,e10,e10             ; Teilsumme der Spuren 8..11
+            paddw   e7,e11,e11             ; Teilsumme der Spuren 12..15
+            load    (a0)+,e0               ; R[16..19]
+            load    (a0)+,e1               ; R[20..23]
+            load    (a0)+,e2               ; R[24..27]
+            load    (a0)+,e3               ; R[28..31]
+            pmulh   (a4)+,e0,e4            ; D[16..19] mal e0, obere Woerter
+            lea     (a2,d3.l),a0           ; Startadresse des naechsten Taps
+            pmulh   (a4)+,e1,e5            ; D[20..23] mal e1, obere Woerter
+            pmulh   (a4)+,e2,e6            ; D[24..27] mal e2, obere Woerter
+            pmulh   (a4)+,e3,e7            ; D[28..31] mal e3, obere Woerter
+            paddw   e4,e12,e12             ; Teilsumme der Spuren 16..19
+            paddw   e5,e13,e13             ; Teilsumme der Spuren 20..23
+            paddw   e6,e14,e14             ; Teilsumme der Spuren 24..27
+            paddw   e7,e15,e15             ; Teilsumme der Spuren 28..31
+
+; Tap 1 | R[96..127] | Q16 | addieren
+            load    (a0)+,e0               ; R[96..99]
+            add.l   d2,d3                  ; Offset fuer Tap 2
+            load    (a0)+,e1               ; R[100..103]
+            load    (a0)+,e2               ; R[104..107]
+            and.l   d5,d3                  ; Umlauf bei 2048 Byte
+            load    (a0)+,e3               ; R[108..111]
+            pmulh   (a4)+,e0,e4            ; D[32..35] mal e0, obere Woerter
+            pmulh   (a4)+,e1,e5            ; D[36..39] mal e1, obere Woerter
+            pmulh   (a4)+,e2,e6            ; D[40..43] mal e2, obere Woerter
+            pmulh   (a4)+,e3,e7            ; D[44..47] mal e3, obere Woerter
+            paddw   e4,e8,e8               ; Teilsumme der Spuren 0..3
+            paddw   e5,e9,e9               ; Teilsumme der Spuren 4..7
+            paddw   e6,e10,e10             ; Teilsumme der Spuren 8..11
+            paddw   e7,e11,e11             ; Teilsumme der Spuren 12..15
+            load    (a0)+,e0               ; R[112..115]
+            load    (a0)+,e1               ; R[116..119]
+            load    (a0)+,e2               ; R[120..123]
+            load    (a0)+,e3               ; R[124..127]
+            pmulh   (a4)+,e0,e4            ; D[48..51] mal e0, obere Woerter
+            lea     (a2,d3.l),a0           ; Startadresse des naechsten Taps
+            pmulh   (a4)+,e1,e5            ; D[52..55] mal e1, obere Woerter
+            pmulh   (a4)+,e2,e6            ; D[56..59] mal e2, obere Woerter
+            pmulh   (a4)+,e3,e7            ; D[60..63] mal e3, obere Woerter
+            paddw   e4,e12,e12             ; Teilsumme der Spuren 16..19
+            paddw   e5,e13,e13             ; Teilsumme der Spuren 20..23
+            paddw   e6,e14,e14             ; Teilsumme der Spuren 24..27
+            paddw   e7,e15,e15             ; Teilsumme der Spuren 28..31
+
+; Tap 2 | R[128..159] | Q16 | subtrahieren
+            load    (a0)+,e0               ; R[128..131]
+            add.l   d1,d3                  ; Offset fuer Tap 3
+            load    (a0)+,e1               ; R[132..135]
+            load    (a0)+,e2               ; R[136..139]
+            and.l   d5,d3                  ; Umlauf bei 2048 Byte
+            load    (a0)+,e3               ; R[140..143]
+            pmulh   (a4)+,e0,e4            ; D[64..67] mal e0, obere Woerter
+            pmulh   (a4)+,e1,e5            ; D[68..71] mal e1, obere Woerter
+            pmulh   (a4)+,e2,e6            ; D[72..75] mal e2, obere Woerter
+            pmulh   (a4)+,e3,e7            ; D[76..79] mal e3, obere Woerter
+            psubw   e4,e8,e8               ; Teilsumme der Spuren 0..3
+            psubw   e5,e9,e9               ; Teilsumme der Spuren 4..7
+            psubw   e6,e10,e10             ; Teilsumme der Spuren 8..11
+            psubw   e7,e11,e11             ; Teilsumme der Spuren 12..15
+            load    (a0)+,e0               ; R[144..147]
+            load    (a0)+,e1               ; R[148..151]
+            load    (a0)+,e2               ; R[152..155]
+            load    (a0)+,e3               ; R[156..159]
+            pmulh   (a4)+,e0,e4            ; D[80..83] mal e0, obere Woerter
+            lea     (a2,d3.l),a0           ; Startadresse des naechsten Taps
+            pmulh   (a4)+,e1,e5            ; D[84..87] mal e1, obere Woerter
+            pmulh   (a4)+,e2,e6            ; D[88..91] mal e2, obere Woerter
+            pmulh   (a4)+,e3,e7            ; D[92..95] mal e3, obere Woerter
+            psubw   e4,e12,e12             ; Teilsumme der Spuren 16..19
+            psubw   e5,e13,e13             ; Teilsumme der Spuren 20..23
+            psubw   e6,e14,e14             ; Teilsumme der Spuren 24..27
+            psubw   e7,e15,e15             ; Teilsumme der Spuren 28..31
+
+; Tap 3 | R[224..255] | Q16 | subtrahieren
+            load    (a0)+,e0               ; R[224..227]
+            add.l   d2,d3                  ; Offset fuer Tap 4
+            load    (a0)+,e1               ; R[228..231]
+            load    (a0)+,e2               ; R[232..235]
+            and.l   d5,d3                  ; Umlauf bei 2048 Byte
+            load    (a0)+,e3               ; R[236..239]
+            pmulh   (a4)+,e0,e4            ; D[96..99] mal e0, obere Woerter
+            pmulh   (a4)+,e1,e5            ; D[100..103] mal e1, obere Woerter
+            pmulh   (a4)+,e2,e6            ; D[104..107] mal e2, obere Woerter
+            pmulh   (a4)+,e3,e7            ; D[108..111] mal e3, obere Woerter
+            psubw   e4,e8,e8               ; Teilsumme der Spuren 0..3
+            psubw   e5,e9,e9               ; Teilsumme der Spuren 4..7
+            psubw   e6,e10,e10             ; Teilsumme der Spuren 8..11
+            psubw   e7,e11,e11             ; Teilsumme der Spuren 12..15
+            load    (a0)+,e0               ; R[240..243]
+            load    (a0)+,e1               ; R[244..247]
+            load    (a0)+,e2               ; R[248..251]
+            load    (a0)+,e3               ; R[252..255]
+            pmulh   (a4)+,e0,e4            ; D[112..115] mal e0, obere Woerter
+            lea     (a2,d3.l),a0           ; Startadresse des naechsten Taps
+            pmulh   (a4)+,e1,e5            ; D[116..119] mal e1, obere Woerter
+            pmulh   (a4)+,e2,e6            ; D[120..123] mal e2, obere Woerter
+            pmulh   (a4)+,e3,e7            ; D[124..127] mal e3, obere Woerter
+            psubw   e4,e12,e12             ; Teilsumme der Spuren 16..19
+            psubw   e5,e13,e13             ; Teilsumme der Spuren 20..23
+            psubw   e6,e14,e14             ; Teilsumme der Spuren 24..27
+            psubw   e7,e15,e15             ; Teilsumme der Spuren 28..31
+
+; Tap 4 | R[256..287] | Q16 | addieren
+            load    (a0)+,e0               ; R[256..259]
+            add.l   d1,d3                  ; Offset fuer Tap 5
+            load    (a0)+,e1               ; R[260..263]
+            load    (a0)+,e2               ; R[264..267]
+            and.l   d5,d3                  ; Umlauf bei 2048 Byte
+            load    (a0)+,e3               ; R[268..271]
+            pmulh   (a4)+,e0,e4            ; D[128..131] mal e0, obere Woerter
+            pmulh   (a4)+,e1,e5            ; D[132..135] mal e1, obere Woerter
+            pmulh   (a4)+,e2,e6            ; D[136..139] mal e2, obere Woerter
+            pmulh   (a4)+,e3,e7            ; D[140..143] mal e3, obere Woerter
+            paddw   e4,e8,e8               ; Teilsumme der Spuren 0..3
+            paddw   e5,e9,e9               ; Teilsumme der Spuren 4..7
+            paddw   e6,e10,e10             ; Teilsumme der Spuren 8..11
+            paddw   e7,e11,e11             ; Teilsumme der Spuren 12..15
+            load    (a0)+,e0               ; R[272..275]
+            load    (a0)+,e1               ; R[276..279]
+            load    (a0)+,e2               ; R[280..283]
+            load    (a0)+,e3               ; R[284..287]
+            pmulh   (a4)+,e0,e4            ; D[144..147] mal e0, obere Woerter
+            lea     (a2,d3.l),a0           ; Startadresse des naechsten Taps
+            pmulh   (a4)+,e1,e5            ; D[148..151] mal e1, obere Woerter
+            pmulh   (a4)+,e2,e6            ; D[152..155] mal e2, obere Woerter
+            pmulh   (a4)+,e3,e7            ; D[156..159] mal e3, obere Woerter
+            paddw   e4,e12,e12             ; Teilsumme der Spuren 16..19
+            paddw   e5,e13,e13             ; Teilsumme der Spuren 20..23
+            paddw   e6,e14,e14             ; Teilsumme der Spuren 24..27
+            paddw   e7,e15,e15             ; Teilsumme der Spuren 28..31
+
+; Tap 5 | R[352..383] | Q16 | addieren
+            load    (a0)+,e0               ; R[352..355]
+            load    (a0)+,e1               ; R[356..359]
+            load    (a0)+,e2               ; R[360..363]
+            load    (a0)+,e3               ; R[364..367]
+            pmulh   (a4)+,e0,e4            ; D[160..163] mal e0, obere Woerter
+            pmulh   (a4)+,e1,e5            ; D[164..167] mal e1, obere Woerter
+            pmulh   (a4)+,e2,e6            ; D[168..171] mal e2, obere Woerter
+            pmulh   (a4)+,e3,e7            ; D[172..175] mal e3, obere Woerter
+            paddw   e4,e8,e8               ; Teilsumme der Spuren 0..3
+            paddw   e5,e9,e9               ; Teilsumme der Spuren 4..7
+            paddw   e6,e10,e10             ; Teilsumme der Spuren 8..11
+            paddw   e7,e11,e11             ; Teilsumme der Spuren 12..15
+            load    (a0)+,e0               ; R[368..371]
+            load    (a0)+,e1               ; R[372..375]
+            load    (a0)+,e2               ; R[376..379]
+            load    (a0)+,e3               ; R[380..383]
+            pmulh   (a4)+,e0,e4            ; D[176..179] mal e0, obere Woerter
+            pmulh   (a4)+,e1,e5            ; D[180..183] mal e1, obere Woerter
+            pmulh   (a4)+,e2,e6            ; D[184..187] mal e2, obere Woerter
+            pmulh   (a4)+,e3,e7            ; D[188..191] mal e3, obere Woerter
+            paddw   e4,e12,e12             ; Teilsumme der Spuren 16..19
+            paddw   e5,e13,e13             ; Teilsumme der Spuren 20..23
+            paddw   e6,e14,e14             ; Teilsumme der Spuren 24..27
+            paddw   e7,e15,e15             ; Teilsumme der Spuren 28..31
+
+; 7   PCM ausgeben. Die Library schreibt jeden Kanal in einen eigenen Puffer.
+            movea.l a6,a0                  ; Schreibadresse dieses Blocks
+            adda.l  80(sp),a6              ; Naechsten PCM-Block vorbereiten
+            lea     64(a5),a5              ; Naechste 32 Eingabewerte
+            move.l  84(sp),d6              ; Abstand zweier Ausgabewerte in Byte
+            cmpi.l  #2,d6                  ; 2 Byte bedeutet direkt aufeinanderfolgende Werte
+            bne.w   .fa_out_strided        ; Sonst einzeln mit Abstand schreiben
+
+; 7a  Zusammenhaengende Ausgabe. Vor der Multiplikation auf -2048..2047 begrenzen.
+; Nach dem Skalieren reicht dieser Pfad von -32768 bis +32752.
+.fa_out_mono:
+            ; a1 steht seit der Skalierung auf den PCM-Grenzen.
+            load    (a1)+,e1               ; Obergrenze +2047
+            load    (a1)+,e2               ; Untergrenze -2048
+            load    (a1),e3                ; Faktor 16 je Spur
+
+            pminsw  e1,e8,e8
+            pminsw  e1,e9,e9
+            pminsw  e1,e10,e10
+            pminsw  e1,e11,e11
+            pminsw  e1,e12,e12
+            pminsw  e1,e13,e13
+            pminsw  e1,e14,e14
+            pminsw  e1,e15,e15
+
+            pmaxsw  e2,e8,e8
+            pmaxsw  e2,e9,e9
+            pmaxsw  e2,e10,e10
+            pmaxsw  e2,e11,e11
+            pmaxsw  e2,e12,e12
+            pmaxsw  e2,e13,e13
+            pmaxsw  e2,e14,e14
+            pmaxsw  e2,e15,e15
+
+            dc.w    $fecb,$001b            ; mullw e3,e8,e8   (mal 16)
+            dc.w    $fecb,$111b            ; mullw e3,e9,e9   (mal 16)
+            dc.w    $fecb,$221b            ; mullw e3,e10,e10   (mal 16)
+            dc.w    $fecb,$331b            ; mullw e3,e11,e11   (mal 16)
+            dc.w    $fecb,$441b            ; mullw e3,e12,e12   (mal 16)
+            dc.w    $fecb,$551b            ; mullw e3,e13,e13   (mal 16)
+            dc.w    $fecb,$661b            ; mullw e3,e14,e14   (mal 16)
+            dc.w    $fecb,$771b            ; mullw e3,e15,e15   (mal 16)
 
             store   e8,(a0)+               ; PCM[0..3] schreiben
             store   e9,(a0)+               ; PCM[4..7] schreiben
@@ -983,7 +1004,7 @@ _mp3_filterbank_18_ammx:
 .fa_out:
             move.w  (a1)+,d0
             ext.l   d0                     ; Vorzeichen auf 32 Bit erweitern
-            asl.l   #6,d0                  ; Mit 64 multiplizieren
+            asl.l   #4,d0                  ; Mit 16 multiplizieren
             cmp.l   d7,d0
             ble.s   .faoh0                 ; Obergrenze eingehalten
             move.l  d7,d0
@@ -994,7 +1015,7 @@ _mp3_filterbank_18_ammx:
             adda.l  d6,a0                  ; Zum naechsten Wert dieses Kanals
             move.w  (a1)+,d0
             ext.l   d0                     ; Vorzeichen auf 32 Bit erweitern
-            asl.l   #6,d0                  ; Mit 64 multiplizieren
+            asl.l   #4,d0                  ; Mit 16 multiplizieren
             cmp.l   d7,d0
             ble.s   .faoh1                 ; Obergrenze eingehalten
             move.l  d7,d0
@@ -1005,7 +1026,7 @@ _mp3_filterbank_18_ammx:
             adda.l  d6,a0                  ; Zum naechsten Wert dieses Kanals
             move.w  (a1)+,d0
             ext.l   d0                     ; Vorzeichen auf 32 Bit erweitern
-            asl.l   #6,d0                  ; Mit 64 multiplizieren
+            asl.l   #4,d0                  ; Mit 16 multiplizieren
             cmp.l   d7,d0
             ble.s   .faoh2                 ; Obergrenze eingehalten
             move.l  d7,d0
@@ -1016,7 +1037,7 @@ _mp3_filterbank_18_ammx:
             adda.l  d6,a0                  ; Zum naechsten Wert dieses Kanals
             move.w  (a1)+,d0
             ext.l   d0                     ; Vorzeichen auf 32 Bit erweitern
-            asl.l   #6,d0                  ; Mit 64 multiplizieren
+            asl.l   #4,d0                  ; Mit 16 multiplizieren
             cmp.l   d7,d0
             ble.s   .faoh3                 ; Obergrenze eingehalten
             move.l  d7,d0
@@ -1042,8 +1063,12 @@ _mp3_filterbank_18_ammx:
             rts
 
             cnop    0,8
+.fa_guard:
+            dc.w    4096,4096,4096,4096
+            dc.w    -4096,-4096,-4096,-4096
+            dc.w    -4,-4,-4,-4
 .fa_clamp_consts:
-            dc.w    511,511,511,511
-            dc.w    -512,-512,-512,-512
-            dc.w    64,64,64,64
+            dc.w    2047,2047,2047,2047
+            dc.w    -2048,-2048,-2048,-2048
+            dc.w    16,16,16,16
             end

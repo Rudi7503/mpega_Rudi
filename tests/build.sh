@@ -3,6 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p build/base build/fast
+python3 tests/window.py
 gcc -O2 -Wall -fsanitize=undefined,bounds -fno-sanitize-recover=all \
     -ffunction-sections -Wl,--gc-sections -DMPEGA_LIBRARY_BUILD -Isrc \
     tests/prefix.c src/mp3_huff_t*.c -o build/prefix
@@ -16,7 +17,7 @@ build/short
 git archive 7f23c9f Makefile src | tar -x -C build/base
 cp src/mp2_tables.h src/mp3_huff_t21_33.c build/base/src/
 # Coefficient signs and add/subtract schedule must always match.
-cp src/mp3_imdct_ammx.s src/mp3_dct32_ammx.s build/base/src/
+cp src/mp3_window.h src/mp3_imdct_ammx.s src/mp3_dct32_ammx.s build/base/src/
 # Retain the old MP2 Q16 entry point. Replace only the packed tables.
 python3 - <<'PY'
 from pathlib import Path
@@ -24,7 +25,8 @@ p = Path('build/base/src/mp3_synth.c')
 old, new = p.read_bytes(), Path('src/mp3_synth.c').read_bytes()
 marker = b'    /* Packed 4-wide Q15 tables for 100%-AMMX DCT32'
 a, b = old.index(marker), new.index(marker)
-p.write_bytes(old[:a] + new[b:new.index(b'#endif', b)] + old[old.index(b'#endif', a):])
+old = old.replace(b'D_q14, pcm_ch_out, 1, dct32_ammx_q15', b'window_ammx, pcm_ch_out, 1, dct32_ammx_q15')
+p.write_bytes(b'#include <stdint.h>\n#include "mp3_window.h"\n' + old[:a] + new[b:new.index(b'#endif', b)] + old[old.index(b'#endif', a):])
 PY
 # Full 576-line short-block loop, before the sparse optimization.
 git show 8967afd:src/mp3_huffman_dequant.c > build/base/src/mp3_huffman_dequant.c

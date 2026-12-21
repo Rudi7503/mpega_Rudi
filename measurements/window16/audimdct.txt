@@ -1,0 +1,1 @@
+IMDCT36 24 cases 27648 values diff=0 PASS

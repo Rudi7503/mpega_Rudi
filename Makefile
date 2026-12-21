@@ -44,9 +44,11 @@ build/audimdct: tests/imdct.c src/mp3_imdct_ammx.o
 	mkdir -p build
 	$(CC) $(CFLAGS) -Wall $^ -o $@
 
-build/audbank: tests/filterbank.c src/mp3_dct32_ammx.o
+src/mp3_synth.lib.o src/mp3_synth.o: src/mp3_window.h
+
+build/audbank: tests/filterbank.c src/mp3_dct32_ammx.o src/mp3_window.h
 	mkdir -p build
-	$(CC) $(CFLAGS) -Wall $^ -o $@
+	$(CC) $(CFLAGS) -Wall $< src/mp3_dct32_ammx.o -o $@
 
 build/audcompare: tests/compare.c src/libraries/mpega.h build/snapshot.o
 	$(CC) $(CFLAGS) -Wall $< build/snapshot.o -o $@

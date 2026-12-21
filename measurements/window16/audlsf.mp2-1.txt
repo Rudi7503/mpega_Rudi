@@ -1,0 +1,2 @@
+RAM:audlsf.mp2 layer=2 rate=22050 channels=1
+frames=39 diff=0 PASS

@@ -18,7 +18,7 @@ def report(folder):
     if set(logs) != expected or "diff=0 PASS" not in (folder / "reference.txt").read_text():
         raise ValueError(f"Incomplete test set in {folder}")
     timed = {"audsong.mp2", "audsong.mp3"}
-    if folder.name == "rounding":
+    if folder.name in {"rounding", "window16"}:
         timed = set()
     elif folder.name == "impulse-hw":
         timed = {"audsong.mp3", "audtest.mp3", "audpulse.mp3"}

@@ -19,7 +19,7 @@ A ist 567f1e5 mit dem internen Namen audbase.library, B die neue mpega.library. 
 | RMS | 103,56 | 62,96 |
 | Korrelation | 0,965933 | 0,986955 |
 
-[Alle zehn Signale](ffmpeg.txt) stammen aus tests/vectors.py. Bei allen acht Signalen mit Ton sinken RMS und Spitzenbetrag. Beide Stille-Dateien bleiben null. Das Synthesefenster gibt weiterhin Vielfache von 64 PCM-Stufen aus. Die Messung belegt keine Bitgleichheit mit FFmpeg.
+[Alle zehn Signale](ffmpeg.txt) stammen aus tests/vectors.py. Bei allen acht Signalen mit Ton sinken RMS und Spitzenbetrag. Beide Stille-Dateien bleiben null. Dieser Stand gibt Vielfache von 64 PCM-Stufen aus. Im [nachfolgenden Fenstertest](../window16/README.md) sinkt die Schrittweite auf 16. Die Messung belegt keine Bitgleichheit mit FFmpeg.
 
 Die [IMDCT](audimdct.txt) und [Filterbank](reference.txt) stimmen mit den skalaren C-Modellen überein. Zusätzlich bestanden 22 PCM-Vergleiche mit dem historischen Decoder aus tests/build.sh bei **gleicher** neuer Rundung. Das prüft die übrigen Decoderoptimierungen getrennt von der gewollten PCM-Änderung.
 

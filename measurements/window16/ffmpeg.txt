@@ -1,0 +1,11 @@
+audtest.mp2 RMS 97.64 -> 55.60 max 504 -> 309
+audtest.mp3 RMS 92.34 -> 46.64 max 443 -> 238
+audmono.mp2 RMS 83.19 -> 54.74 max 341 -> 274
+audmono.mp3 RMS 81.60 -> 47.48 max 356 -> 276
+audzero.mp2 RMS 0.00 -> 0.00 max 0 -> 0
+audzero.mp3 RMS 0.00 -> 0.00 max 0 -> 0
+audpulse.mp2 RMS 28.57 -> 14.87 max 336 -> 254
+audpulse.mp3 RMS 62.96 -> 31.74 max 456 -> 305
+L[1071] 5.0 37.0 correlation 0.9965986840220492
+audlsf.mp2 RMS 89.36 -> 53.06 max 389 -> 241
+audvbr.mp3 RMS 90.10 -> 45.00 max 387 -> 209

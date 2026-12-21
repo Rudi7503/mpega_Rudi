@@ -140,6 +140,7 @@ static int32_t imdct12_win_c1_q30[6][6];
 static int16_t V_delay[MAX_CHANNELS][1024];
 extern void mp3_synth_window_ammx(const int16_t *u_q13, const int16_t *d_q14, int16_t *pcm32_out);
 extern void mp3_synth_window_direct_ammx(const int16_t *V_base, int vp, const int16_t *d_q14, int16_t *pcm_dst, int channels);
+#include "mp3_window.h"
 static int16_t D_q14[512];
 #else
 static float V_delay[MAX_CHANNELS][1024];
@@ -174,7 +175,7 @@ extern uint32_t mp3_imdct36_all_ammx(const int32_t in_q18[32][18],
 extern void mp3_filterbank_18_ammx(const int16_t time_samples_q11[18][32],
                                    int16_t V[1024],
                                    int *v_pos_ptr,
-                                   const int16_t *d_q14,
+                                   const int16_t *packed_window,
                                    int16_t *pcm_out,
                                    int channels,
                                    const int16_t *dct32_ammx_q15);
@@ -658,7 +659,7 @@ void mp3_synthesize_granule_bt_q18_ctx(MP3SynthState *st, int ch, const int32_t 
     }
     st->ov_nonzero_mask[ch] = mask;
 
-    mp3_filterbank_18_ammx(time_samples_q11, st->V_delay[ch], &st->V_pos[ch], D_q14, pcm_ch_out, 1, dct32_ammx_q15);
+    mp3_filterbank_18_ammx(time_samples_q11, st->V_delay[ch], &st->V_pos[ch], window_ammx, pcm_ch_out, 1, dct32_ammx_q15);
 }
 
 void mp3_synth_filterbank_18_ctx(MP3SynthState *st, int ch, int16_t samples_q12[18][32],
@@ -666,7 +667,7 @@ void mp3_synth_filterbank_18_ctx(MP3SynthState *st, int ch, int16_t samples_q12[
     if (!tables_initialized) {
         init_synthesis_tables();
     }
-    mp3_filterbank_18_ammx(samples_q12, st->V_delay[ch], &st->V_pos[ch], D_q14, pcm_ch_out, 1, dct32_ammx_q15);
+    mp3_filterbank_18_ammx(samples_q12, st->V_delay[ch], &st->V_pos[ch], window_ammx, pcm_ch_out, 1, dct32_ammx_q15);
 }
 #endif
 

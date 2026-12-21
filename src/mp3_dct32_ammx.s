@@ -75,7 +75,7 @@ win_tap     macro
 ; void mp3_filterbank_18_ammx(const int16_t time_samples_q12[18][32],
 ;                             int16_t V[1024],
 ;                             int *v_pos_ptr,
-;                             const int16_t *d_q14,
+;                             const int16_t *packed_window,
 ;                             int16_t *pcm_dst,
 ;                             int channels,
 ;                             const int16_t *dct32_ammx_q15);
@@ -99,6 +99,12 @@ _mp3_filterbank_18_ammx:
             lsl.l   #5,d0
             move.l  d0,80(sp)          ; pcm_stride = channels * 64
 
+            ; Konstanten pro Aufruf. a2/a3 und d2/d5 bleiben auch
+            ; beim Ausgabepfad mit Abstand erhalten.
+            movea.l 140(sp),a2          ; V_base
+            lea     .fa_guard(pc),a3
+            move.l  #$000007FF,d5
+            moveq   #64,d2
 .fa18_loop:
             ; --- 1. Ringbuffer vp = (vp - 64) & 1023 ---
             move.l  64(sp),d0
@@ -182,8 +188,10 @@ _mp3_filterbank_18_ammx:
             ; --- 3b. Pure-AMMX Vcur[0..63] Distribution via VPERM + PSUBW ---
             move.l  64(sp),d0
             add.l   d0,d0
-            movea.l 140(sp),a4          ; V_base
-            adda.l  d0,a4               ; a4 = Vcur
+            lea     (a2,d0.l),a4         ; Vcur
+            addi.l  #768,d0             ; Tap 6: 6 * 128 Byte
+            and.l   d5,d0
+            move.l  d0,d3
             ; Vcur[0..15]  (0..31(a4)):   [ee_hi, odd_hi_even, eo_hi, odd_hi_odd]
             vperm   #$018923ab,e9,e11,e0
             vperm   #$45cd67ef,e9,e11,e1
@@ -234,14 +242,10 @@ _mp3_filterbank_18_ammx:
             store   e5,66(a4)               ; Vcur[33..36]
 
             ; --- 4. AMMX 512-tap Direct Window (16 E-Register e0..e15, 8 Chunks parallel) ---
-            movea.l 140(sp),a2          ; V_base
-            move.l  64(sp),d3          ; vp
-            add.l   d3,d3               ; vp_bytes
-            movea.l 148(sp),a4          ; d_q14
-            move.l  #$000007FF,d5
+            movea.l 148(sp),a4          ; packed_window
             move.l  #192,d1
-            moveq   #64,d2
-            ; First tap uses the current ring block. No previous sum.
+            ; Taps 6..9 zunaechst mit umgekehrtem Vorzeichen.
+            ; Der Faktor -4 stellt das Vorzeichen beim Skalieren wieder her.
             lea     (a2,d3.l),a0
             load    (a0)+,e0
             add.l   d1,d3
@@ -262,29 +266,15 @@ _mp3_filterbank_18_ammx:
             pmulh   (a4)+,e1,e13
             pmulh   (a4)+,e2,e14
             pmulh   (a4)+,e3,e15
-            rept    3
-            win_tap d2,paddw,1
-            win_tap d1,psubw,1
-            win_tap d2,psubw,1
-            win_tap d1,paddw,1
-            endr
-            win_tap d2,paddw,1
-            win_tap d1,psubw,1
-            win_tap d2,psubw,0
-
-            ; --- 5. Shift << 6, Clamp, Store ---
-            movea.l a6,a0               ; pcm_dst
-            adda.l  80(sp),a6          ; pcm_dst += pcm_stride
-            lea     64(a5),a5           ; in_ptr += 64
-            move.l  84(sp),d6
-            cmpi.l  #2,d6
-            bne.w   .fa_out_strided
-
-.fa_out_mono:
-            lea     .fa_clamp_consts(pc),a1
-            load    (a1)+,e1            ; [511, 511, 511, 511]
-            load    (a1)+,e2            ; [-512, -512, -512, -512]
-            load    (a1),e3             ; [64, 64, 64, 64]
+            win_tap d2,paddw,1          ; 7 -> 8
+            win_tap d1,psubw,1          ; 8 -> 9
+            win_tap d2,psubw,1          ; 9 -> 10
+            ; Die aeusseren Taps koennen eine begrenzte Summe nicht
+            ; mehr in den PCM-Bereich zurueckholen (tests/window.py).
+            movea.l a3,a1
+            load    (a1)+,e1            ; [4096 x4]
+            load    (a1)+,e2            ; [-4096 x4]
+            load    (a1)+,e3            ; [-4 x4], a1 zeigt jetzt auf .fa_clamp_consts
 
             pminsw  e1,e8,e8
             pminsw  e1,e9,e9
@@ -304,7 +294,62 @@ _mp3_filterbank_18_ammx:
             pmaxsw  e2,e14,e14
             pmaxsw  e2,e15,e15
 
-            ; << 6 via 8x AMMX MULLW (* 64) statt 48x paddw!
+            ; Q14 -> Q16. Erst begrenzen, dann ohne Ueberlauf vervierfachen.
+            dc.w    $fecb,$001b         ; mullw e3,e8,e8
+            dc.w    $fecb,$111b         ; mullw e3,e9,e9
+            dc.w    $fecb,$221b         ; mullw e3,e10,e10
+            dc.w    $fecb,$331b         ; mullw e3,e11,e11
+            dc.w    $fecb,$441b         ; mullw e3,e12,e12
+            dc.w    $fecb,$551b         ; mullw e3,e13,e13
+            dc.w    $fecb,$661b         ; mullw e3,e14,e14
+            dc.w    $fecb,$771b         ; mullw e3,e15,e15
+
+
+            ; Q16: Taps 10..15 und 0..5. Der Ring springt 15 -> 0.
+            rept    2
+            win_tap d1,psubw,1
+            win_tap d2,psubw,1
+            win_tap d1,paddw,1
+            win_tap d2,paddw,1
+            endr
+            win_tap d1,psubw,1
+            win_tap d2,psubw,1
+            win_tap d1,paddw,1
+            win_tap d2,paddw,0
+
+            ; --- 5. Shift << 4, Clamp, Store ---
+            movea.l a6,a0               ; pcm_dst
+            adda.l  80(sp),a6          ; pcm_dst += pcm_stride
+            lea     64(a5),a5           ; in_ptr += 64
+            move.l  84(sp),d6
+            cmpi.l  #2,d6
+            bne.w   .fa_out_strided
+
+.fa_out_mono:
+            ; a1 steht seit der Skalierung auf den PCM-Grenzen.
+            load    (a1)+,e1            ; [2047 x4]
+            load    (a1)+,e2            ; [-2048 x4]
+            load    (a1),e3             ; [16 x4]
+
+            pminsw  e1,e8,e8
+            pminsw  e1,e9,e9
+            pminsw  e1,e10,e10
+            pminsw  e1,e11,e11
+            pminsw  e1,e12,e12
+            pminsw  e1,e13,e13
+            pminsw  e1,e14,e14
+            pminsw  e1,e15,e15
+
+            pmaxsw  e2,e8,e8
+            pmaxsw  e2,e9,e9
+            pmaxsw  e2,e10,e10
+            pmaxsw  e2,e11,e11
+            pmaxsw  e2,e12,e12
+            pmaxsw  e2,e13,e13
+            pmaxsw  e2,e14,e14
+            pmaxsw  e2,e15,e15
+
+            ; << 4 via 8x AMMX MULLW (* 16)
             dc.w    $fecb,$001b         ; mullw e3,e8,e8
             dc.w    $fecb,$111b         ; mullw e3,e9,e9
             dc.w    $fecb,$221b         ; mullw e3,e10,e10
@@ -345,7 +390,7 @@ _mp3_filterbank_18_ammx:
 .fa_out:
             move.w  (a1)+,d0
             ext.l   d0
-            asl.l   #6,d0
+            asl.l   #4,d0
             cmp.l   d7,d0
             ble.s   .faoh0
             move.l  d7,d0
@@ -356,7 +401,7 @@ _mp3_filterbank_18_ammx:
             adda.l  d6,a0
             move.w  (a1)+,d0
             ext.l   d0
-            asl.l   #6,d0
+            asl.l   #4,d0
             cmp.l   d7,d0
             ble.s   .faoh1
             move.l  d7,d0
@@ -367,7 +412,7 @@ _mp3_filterbank_18_ammx:
             adda.l  d6,a0
             move.w  (a1)+,d0
             ext.l   d0
-            asl.l   #6,d0
+            asl.l   #4,d0
             cmp.l   d7,d0
             ble.s   .faoh2
             move.l  d7,d0
@@ -378,7 +423,7 @@ _mp3_filterbank_18_ammx:
             adda.l  d6,a0
             move.w  (a1)+,d0
             ext.l   d0
-            asl.l   #6,d0
+            asl.l   #4,d0
             cmp.l   d7,d0
             ble.s   .faoh3
             move.l  d7,d0
@@ -403,8 +448,12 @@ _mp3_filterbank_18_ammx:
             rts
 
             cnop    0,8
+.fa_guard:
+            dc.w    4096,4096,4096,4096
+            dc.w    -4096,-4096,-4096,-4096
+            dc.w    -4,-4,-4,-4
 .fa_clamp_consts:
-            dc.w    511,511,511,511
-            dc.w    -512,-512,-512,-512
-            dc.w    64,64,64,64
+            dc.w    2047,2047,2047,2047
+            dc.w    -2048,-2048,-2048,-2048
+            dc.w    16,16,16,16
             end
