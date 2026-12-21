@@ -16,11 +16,13 @@ Beide Ziele sind erreicht. Die historischen Werte ersetzen keinen direkten A/B-L
 - [x] [Stufenprofil](../measurements/parts/README.md) und [Musikprofil nach Tap 0](../measurements/q16/after/summary.txt) mit Abzug der Leermessung auswerten.
 - [x] MP2-Entpacken, MP3-IMDCT, Ringadressierung und Q16-Fenster optimieren. [Ausgeschriebene Filterbank](mp3_filterbank_18_ammx.s) mit der Makrofassung abgleichen.
 - [x] PCM-Reihenfolge, Zeitschritte mit [Abstand zwei](../measurements/gap2/README.md) und [kompakte Fassungen](../measurements/compact/README.md) prüfen und verwerfen.
+- [x] [DCT32 mit direkt gespiegelten Operanden](../measurements/dctmirror/README.md) testen. MEM-974/975 verbessern sich von 18 auf 15 Takte. Im vollständigen Decoder kehrt sich der Effekt mit der Ladereihenfolge um. Keine Übernahme.
+- [x] [MP2-Tripel](../measurements/bands/README.md) getrennt nach Lesepfad und Kanalzuordnung zählen. Einen 9-Bit-Zugriff für drei unabhängige 3-Bit-Werte prüfen.
 
 ## Nächste Schritte in Prioritätsreihenfolge
 
-1. **Gemeinsame DCT32.** Rund 32 % der Filterbankzeit. MEM-948 bis MEM-950 benötigen jeweils 38 Takte. Erst eine neue Folge mit kürzerer Abhängigkeitskette oder weniger Befehlen testen. Die Rundung und die Belegung von E16–E23 für Tap 0 erhalten.
-2. **MP2-Entpacken.** Bei 42,22 % Gesamtanteil gruppierte und ungruppierte Tripel sowie gemeinsame Stereobänder getrennt zählen. Den häufigsten Restpfad in [mp2_decode.c](../src/mp2_decode.c) gezielt testen. Mono, Joint Stereo und 22,05 kHz einbeziehen.
+1. **Messbedingungen kontrollieren.** Gleiche Namenslänge und den gemeinsamen Zielpuffer für Zeitmessungen beibehalten. In jedem Lauf zusätzlich Library-Basis, Stream-, Ring- und PCM-Adressen außerhalb des Zeitintervalls protokollieren. Die [erste A/A-Kontrolle](../measurements/control/README.md) ergab bis zu 0,809 % Differenz. Sie mit wechselnder Messreihenfolge und tatsächlichen Codeadressen wiederholen. Erst danach kleine Unterschiede erneut prüfen.
+2. **MP2-Entpacken.** Den Neun-Bit-Zugriff mit drei direkten Extraktionen ohne Zusatztabelle testen. Die vorhandenen 40.960 Grenzfälle und den Vergleich der Subbanddaten wiederholen. Mono, Joint Stereo und 22,05 kHz einbeziehen.
 3. **MP3.** In der [IMDCT36](../src/mp3_imdct_ammx.s) die gemeinsame Suche nach Schiebweite und letztem aktiven Sechserblock prüfen. Überhang, Start-, Stopp-, kurze und gemischte Blöcke testen. Vor weiteren Spezialpfaden Huffman-Rückfälle, Escape-Werte, Nullen und ±1 bei der Dequantisierung zählen.
 4. **Gesamtvergleich.** Die kombinierte Library gegen ed86bf8 in wechselnden Speicherlagen und beiden Ladereihenfolgen messen. Für jede weitere Einzeländerung den aktuellen Q16-Stand als Kontrolle mitführen.
 5. **Arne.** Pro Codec 30 Minuten Musik bei Lautstärke 128 pro Kanal. Aussetzer, verlorene Frames und Speicherverbrauch vorher und nachher dokumentieren. RAM-Testdateien entfernen. Die installierte Systembibliothek bleibt unverändert.

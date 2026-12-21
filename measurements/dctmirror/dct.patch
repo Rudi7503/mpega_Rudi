@@ -1,0 +1,33 @@
+--- a/src/mp3_dct32_ammx.s
++++ b/src/mp3_dct32_ammx.s
+@@ -127,0 +128,3 @@
++            ; Die oberen zwei Gruppen gleich gespiegelt bilden.
++            ; e6/e7 passen direkt zu e5/e4. e2/e3 liegen auch gespiegelt,
++            ; daher unten Wort 3..0 auswaehlen. Subtraktion bleibt x - y.
+@@ -131 +134 @@
+-            vperm   #$67452301,e9,e9,e9
++            vperm   #$67452301,e8,e8,e8
+@@ -136 +139 @@
+-            vperm   #$67452301,e9,e9,e9
++            vperm   #$67452301,e8,e8,e8
+@@ -139 +141,0 @@
+-            vperm   #$67452301,e7,e7,e7
+@@ -143 +144,0 @@
+-            vperm   #$67452301,e6,e6,e6
+@@ -182,8 +183,8 @@
+-            dct_odd $01010101,e2,e12,e13,e14,e15,paddw
+-            dct_odd $23232323,e2,e12,e13,e14,e15,psubw
+-            dct_odd $45454545,e2,e12,e13,e14,e15,paddw
+-            dct_odd $67676767,e2,e12,e13,e14,e15,psubw
+-            dct_odd $01010101,e3,e12,e13,e14,e15,paddw
+-            dct_odd $23232323,e3,e12,e13,e14,e15,psubw
+-            dct_odd $45454545,e3,e12,e13,e14,e15,paddw
+-            dct_odd $67676767,e3,e12,e13,e14,e15,psubw
++            dct_odd $67676767,e2,e12,e13,e14,e15,paddw
++            dct_odd $45454545,e2,e12,e13,e14,e15,psubw
++            dct_odd $23232323,e2,e12,e13,e14,e15,paddw
++            dct_odd $01010101,e2,e12,e13,e14,e15,psubw
++            dct_odd $67676767,e3,e12,e13,e14,e15,paddw
++            dct_odd $45454545,e3,e12,e13,e14,e15,psubw
++            dct_odd $23232323,e3,e12,e13,e14,e15,paddw
++            dct_odd $01010101,e3,e12,e13,e14,e15,psubw

@@ -1,0 +1,17 @@
+--- a/src/mp2_decode.c
++++ b/src/mp2_decode.c
+@@ -7,0 +8,4 @@
++/* q=3 uses three independent 3-bit codes, MSB first. Preserve 7 as +4
++   even for the reserved pattern. A fourth byte keeps the same index scale
++   as the grouped codebooks. No extra branch in the 12-triplet loop. */
++static int8_t independent3[512][4];
+@@ -11,0 +16,6 @@
++    for (int code = 0; code < 512; ++code) {
++        independent3[code][0] = (code >> 6) - 3;
++        independent3[code][1] = ((code >> 3) & 7) - 3;
++        independent3[code][2] = (code & 7) - 3;
++    }
++    group_table[3] = independent3;
+@@ -161 +171 @@
+-                    band->bits = mp2_bits[q];
++                    band->bits = q == 3 ? 9 : mp2_bits[q];

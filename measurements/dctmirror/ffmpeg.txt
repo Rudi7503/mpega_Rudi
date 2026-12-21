@@ -1,0 +1,10 @@
+audtest.mp2 frames=1149 diff=0 window16=PASS RMS=55.60 peak=309 SHA256=dd325425ce89df83bbbeab16c3269a1e4164974cdc1f3e896c0fba5d17109c59
+audtest.mp3 frames=1150 diff=0 window16=PASS RMS=46.64 peak=238 SHA256=bdcc7c48cf5034b1b5097bdaf52671d2de880a2aaf0a9ef3688b3ad9517d0bc2
+audmono.mp2 frames=56 diff=0 window16=PASS RMS=54.74 peak=274 SHA256=9746dec0144856b20f203e5ddcdc7ef10b47ee145e197b7739edd2a627676ebe
+audmono.mp3 frames=57 diff=0 window16=PASS RMS=47.48 peak=276 SHA256=35d954473184e4a049996a90b02822919c89b1f1bc38920d9ae193f37473c355
+audzero.mp2 frames=84 diff=0 window16=PASS RMS=0.00 peak=0 SHA256=42ffed10f3b91628a57145265f5329324f9577fdaf2779733b6532d1bbfb84b7
+audzero.mp3 frames=85 diff=0 window16=PASS RMS=0.00 peak=0 SHA256=3e8106a6e51de0b94d80ad24ca02e8abff9a427cc040c3a5ea347141cf80d43f
+audpulse.mp2 frames=77 diff=0 window16=PASS RMS=14.87 peak=254 SHA256=f5b848acf1dd75c1bc272e409508e8be8847f7ccc8c0a1678d4e5a36ab90b4cf
+audpulse.mp3 frames=78 diff=0 window16=PASS RMS=31.74 peak=305 SHA256=f7ee98139c01a7e808dfd645b09e7ea1a9a2e00c1d344b029dfde0fd967ad129
+audlsf.mp2 frames=39 diff=0 window16=PASS RMS=53.06 peak=241 SHA256=23838d690f1baf067f76cf0579fa4fb5d6e30b619bbdbae5530d3e1dea27375f
+audvbr.mp3 frames=85 diff=0 window16=PASS RMS=45.00 peak=209 SHA256=fca909e324679cadbd8ad55b7d209de98c929c8883222c0b0ce634cccdc29aa0

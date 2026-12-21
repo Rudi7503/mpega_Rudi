@@ -35,6 +35,12 @@ Die folgenden Zyklusänderungen stammen aus getrennten Vergleichen mit jeweils e
 | [Abstand 2](gap2/README.md) | Acht von zwölf Blöcken wiederverwendbar. In 15 von 16 Vergleichen langsamer. |
 | [Kompakte Varianten](compact/README.md) | 4.800 bzw. 3.960 gegenüber 3.616 Codebytes. Alle 16 Vergleiche langsamer. |
 
+## Folgetests und Messbedingungen
+
+Die [direkte Spiegelung in der DCT32](dctmirror/README.md) spart zwei Befehle und im isolierten Ausschnitt drei Takte. Die vollständige Kontrollmessung verliert bei umgekehrter Ladereihenfolge vier von fünf Paaren pro Codec. Die [MP2-Zählung und der 9-Bit-Versuch](bands/README.md) untersuchen die häufigste ungruppierte Breite.
+
+Die [neue Vergleichsfassung](../tests/build-balanced.py) verwendet gleich lange Library-Namen und für beide Varianten denselben PCM-Zielpuffer während der Zeitmessung. Die [A/A-Kontrolle](control/README.md) zeigt bis zu 0,809 % Unterschied bei identischem Decoder. Die früheren Messungen bleiben historische Ergebnisse ihrer jeweiligen Testbedingungen. Kleine Unterschiede sind bei wechselnder Speicherlage erneut zu prüfen.
+
 ## Historisches Messprotokoll e3c9b16 vom 20.12.2026
 
 Alle folgenden Angaben zu Stand, Prüfsummen, Zeiten und Testbefehlen gehören zur ersten Reihe.

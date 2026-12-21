@@ -1,0 +1,20 @@
+RAM:audsong.mp3 layer=3 rate=44100 channels=2
+frames=1149 diff=0 PASS
+addr 0 A 0 lib=25ea2574 stream=26a97544 ring=26a9f038 pcm=2677d62e
+ticks 0 A 0 93
+perf 184678210 162643432 32939304 0 0 0 0 0
+addr 0 A 1 lib=25ea2574 stream=26a97544 ring=26a9f038 pcm=2677d62e
+ticks 0 A 1 93
+perf 184777443 162652907 32937939 0 0 0 0 0
+addr 0 A 2 lib=25ea2574 stream=26a97544 ring=26a9f038 pcm=2677d62e
+ticks 0 A 2 93
+perf 185059044 162699798 32941305 0 0 0 0 0
+addr 0 B 0 lib=25ea25e4 stream=26a97544 ring=26a9f038 pcm=2677d62e
+ticks 0 B 0 93
+perf 183602102 162600370 32959761 0 0 0 0 0
+addr 0 B 1 lib=25ea25e4 stream=26a97544 ring=26a9f038 pcm=2677d62e
+ticks 0 B 1 92
+perf 183930550 162657542 32964804 0 0 0 0 0
+addr 0 B 2 lib=25ea25e4 stream=26a97544 ring=26a9f038 pcm=2677d62e
+ticks 0 B 2 92
+perf 183631885 162613350 32962459 0 0 0 0 0

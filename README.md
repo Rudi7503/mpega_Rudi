@@ -13,7 +13,7 @@ MP2- und MP3-Decodierung mit gemeinsamer AMMX-Filterbank. Der geprüfte Stand vo
 
 [mpega.library](mpega.library) und [mpega_Rudi.library](mpega_Rudi.library) sind bytegleich. Der [interne Name](src/mpega_lib.c) ist `mpega.library`, Version 2.4. Zum Testen eine Kopie unter diesem Namen in einem separaten Testverzeichnis verwenden. Eine vorhandene Systembibliothek vorher sichern.
 
-Die letzte übernommene Optimierung ist [Tap 0 aus Registern](https://github.com/Rudi7503/mpega_Rudi/commit/5358ec4). Die späteren Versuche mit zwei Zeitschritten sind Testcode. Die Werte oben beschreiben die Decodierung ohne Audioausgabe. Der 30-Minuten-Test über Arne steht noch aus.
+Die letzte übernommene Optimierung ist [Tap 0 aus Registern](https://github.com/Rudi7503/mpega_Rudi/commit/5358ec4). Die späteren Versuche mit zwei Zeitschritten, [gespiegelter DCT32](measurements/dctmirror/README.md) und [MP2-Tripeln](measurements/bands/README.md) sind Testcode. Die Werte oben beschreiben die Decodierung ohne Audioausgabe. Der 30-Minuten-Test über Arne steht noch aus.
 
 ## Bauen und prüfen
 
