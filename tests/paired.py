@@ -12,13 +12,15 @@ def report(folder):
               "audmono.mp2": 56, "audmono.mp3": 57,
               "audzero.mp2": 84, "audzero.mp3": 85,
               "audlsf.mp2": 39, "audvbr.mp3": 85}
+    if folder.name == "dual":
+        frames["audjoint.mp2"] = 32
     expected = {folder / f"{name}-{mono}.txt" for name in frames
                 for mono in range(1 if name.startswith("audmono") else 2)}
     logs = sorted(folder.glob("aud*.[mM][pP][23]-[01].txt"))
     if set(logs) != expected or "diff=0 PASS" not in (folder / "reference.txt").read_text():
         raise ValueError(f"Incomplete test set in {folder}")
     timed = {"audsong.mp2", "audsong.mp3"}
-    if folder.name in {"rounding", "window16"}:
+    if folder.name in {"rounding", "window16", "dual"}:
         timed = set()
     elif folder.name == "impulse-hw":
         timed = {"audsong.mp3", "audtest.mp3", "audpulse.mp3"}

@@ -1,0 +1,3 @@
+RAM:audpulse.mp3 layer=3 rate=44100 channels=2
+frames=78 diff=0 PASS
+bytes=359424 window16 diff=0 PASS

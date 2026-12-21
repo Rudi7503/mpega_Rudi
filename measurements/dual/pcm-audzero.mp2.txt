@@ -1,0 +1,3 @@
+RAM:audzero.mp2 layer=2 rate=48000 channels=2
+frames=84 diff=0 PASS
+bytes=387072 window16 diff=0 PASS

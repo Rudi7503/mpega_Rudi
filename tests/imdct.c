@@ -23,7 +23,7 @@ static int32_t mul(int32_t x, int32_t y)
 int main(void)
 {
     uint32_t mask = 0;
-    for (int n = 0; n < 24; ++n) {
+    for (int n = 0; n < 48; ++n) {
         for (int i = 0; i < 360; ++i) coeff[i] = sample();
         for (int i = 0; i < 36; ++i) win[i] = (uint16_t)sample() * 32767;
         memset(input, 0, sizeof input);
@@ -35,7 +35,22 @@ int main(void)
             int32_t *x = input + 18*s;
             for (int k = 0; k < taps; ++k)
                 x[k] = (sample() >> 3) * (1 << shift);
-            if (taps) x[0] = 16384 * (1 << shift);
+            if (taps) {
+                static const int32_t edge[] = {
+                    -262144, 262143, -262145, 262144, 0x7fff0, 0x7fff1,
+                    -0x7fff1, -0x7fff2, 0x1ffff0, 0x1ffff1, -0x1ffff1, -0x1ffff2
+                };
+                if (n < 24) x[0] = 16384 * (1 << shift);
+                else {
+                    for (int k = 0; k < taps; ++k) x[k] = sample();
+                    x[taps-1] = edge[(n-24)/2];
+                    if (s & 1) memset(x, 0, (taps-1)*sizeof(*x));
+                    uint32_t bits = 0;
+                    for (int k = 0; k < taps; ++k)
+                        bits |= x[k] < 0 ? ~x[k] : x[k];
+                    shift = bits <= 0x7fff0 ? 4 : bits <= 0x1ffff0 ? 6 : 8;
+                }
+            }
             for (int i = 0; i < 9; ++i) {
                 int16_t a = 0, b = 0;
                 for (int k = 0; k < taps; ++k) {
@@ -63,6 +78,6 @@ int main(void)
                 return 10;
             }
     }
-    puts("IMDCT36 24 cases 27648 values diff=0 PASS");
+    puts("IMDCT36 48 cases 55296 values diff=0 PASS");
     return 0;
 }

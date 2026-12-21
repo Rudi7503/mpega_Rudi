@@ -5,8 +5,9 @@
 
 int main(int argc, char **argv)
 {
-    if (argc != 2) return 10;
-    libs[0] = OpenLibrary((STRPTR)"RAM:audprof.library", 2);
+    if (argc != 2 && (argc != 3 || strcmp(argv[2], "parts"))) return 10;
+    const char *path = argc == 3 ? "RAM:audparts.library" : "RAM:audprof.library";
+    libs[0] = OpenLibrary((STRPTR)path, 2);
     if (!libs[0]) return 10;
     int ok = 0;
     for (int pass = 0; pass < 2; ++pass) {
@@ -17,9 +18,10 @@ int main(int argc, char **argv)
         unsigned long before[8], after[8];
         snapshot(before);
         int n = 0;
-        while (decode(0,s) == 1152) ++n;
+        LONG result;
+        while ((result = decode(0,s)) == 1152) ++n;
         snapshot(after);
-        if (pass && n > 0) {
+        if (pass && n > 0 && result == MPEGA_ERR_EOF) {
             printf("%s %d frames\n",argv[1],n);
             for (int stage = 0; stage <= 7; ++stage) {
                 printf("%d",stage);

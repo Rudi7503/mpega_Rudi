@@ -142,7 +142,36 @@ _mp3_imdct36_all_ammx:
             lsl.l   d0,d3
             or.l    d3,200(sp)          ; mask |= (1 << s)
 
-            ; Bestimme sicheren Auto-Shift (sh_in = 4, 6 oder 8) anhand max |in_s| (branchfrei!)
+            ; Q14 in einem Durchgang testen und packen.
+            ; d2 = Anzahl - 1 bleibt fuer den alten Pfad erhalten.
+            ; d1 = Paarzaehler, d3/d6 = Werte, d4 = ODER aller Werte
+            ; nach Verschiebung um +16384, d7 = Bias, a1 = Stackpuffer.
+            ; d7 wird vor der Fensterung aus der Subbandnummer neu gesetzt.
+            movea.l 188(sp),a0
+            movea.l sp,a1
+            move.l  d2,d1
+            lsr.l   #1,d1               ; 6/12/18 Werte -> DBRA mit 2/5/8
+            moveq   #0,d4
+            move.l  #16384,d7
+.iaa_q14:
+            move.l  (a0)+,d3
+            move.l  (a0)+,d6
+            asr.l   #4,d3
+            asr.l   #4,d6
+            move.w  d3,(a1)+
+            move.w  d6,(a1)+
+            add.l   d7,d3
+            add.l   d7,d6
+            or.l    d3,d4
+            or.l    d6,d4
+            dbra.l  d1,.iaa_q14
+            ; Alle x in [-262144,262143] garantieren or_abs <= $3ffff.
+            ; Sonst exakt dieselbe Schiebewahl wie bisher, neu packen.
+            cmpi.l  #32768,d4
+            bhs.s   .iaa_general
+            move.l  #4,212(sp)
+            bra.w   .iaa_pad
+.iaa_general:
             movea.l 188(sp),a0          ; in_s
             moveq   #0,d4               ; or_abs = 0
             move.l  d2,d1               ; d2 = taps - 1 (5, 11, 17)
@@ -174,6 +203,7 @@ _mp3_imdct36_all_ammx:
             asr.l   d5,d3
             move.w  d3,(a1)+
             dbra.l  d1,.iaa_rep
+.iaa_pad:
             clr.l   (a1)                ; 2 Null-Worte fuer Tail-Padding (6->8, 18->20)
 
             ; 4-wide AMMX IMDCT36 mit vperm-Splatting (2, 3 oder 5 Durchlaeufe!)

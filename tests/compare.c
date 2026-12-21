@@ -97,6 +97,9 @@ static int benchmark(char *path, int expected, int pairs)
         for (int turn = 0; turn < 2; ++turn) {
             int id = (pair & 1) ^ turn;
             for (int pass = 0; pass < 3; ++pass) {
+                /* Check Ctrl-C outside the timed interval. Bound the number
+                   of decodes even if a damaged stream never reports EOF. */
+                if (SetSignal(0, 0) & SIGBREAKF_CTRL_C) return 0;
                 MPEGA_STREAM *s = open_stream(id,path);
                 if (!s) return 0;
                 unsigned long before[8], after[8];
@@ -104,7 +107,7 @@ static int benchmark(char *path, int expected, int pairs)
                 snapshot(before);
                 LONG n;
                 int count = 0;
-                while ((n = decode(id,s)) == MPEGA_PCM_SIZE) ++count;
+                while ((n = decode(id,s)) == MPEGA_PCM_SIZE && count <= expected) ++count;
                 snapshot(after);
                 unsigned long elapsed = (unsigned long)ticks() - begin;
                 close_stream(id,s);

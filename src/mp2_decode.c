@@ -162,7 +162,9 @@ int mp2_decode_frame(const uint8_t *frame_buf, const MP3Header *hdr,
                     band->triplets = group_table[q];
                     band->shared = shared;
                 }
-                uint32_t *scale = bands[count - 1].scale[ch];
+                /* Slot 0 is always the first output. Only a shared band
+                   needs slot 1 for the right channel. */
+                uint32_t *scale = bands[count - 1].scale[shared ? ch : 0];
                 uint32_t inv_n = mp2_inv_n_q30[q];
                 scale[0] = (uint32_t)(((uint64_t)mp2_sf_q16[s0] * inv_n) >> 16);
                 scale[1] = (uint32_t)(((uint64_t)mp2_sf_q16[s1] * inv_n) >> 16);
@@ -196,8 +198,19 @@ int mp2_decode_frame(const uint8_t *frame_buf, const MP3Header *hdr,
                     d1 = (int)mp2_br_read(&br, nbits) - center;
                     d2 = (int)mp2_br_read(&br, nbits) - center;
                 }
-                for (int out = band->ch; out <= band->ch + band->shared; ++out) {
-                    uint32_t scale = band->scale[out][gr];
+                /* One destination is the common case. Keep Q16 for
+                   downmix and separate scales for joint stereo. */
+                if (!downmix && !band->shared) {
+                    int16_t (*dst)[32] = &synth->mp2.q12[band->ch][base_t];
+                    uint32_t scale = band->scale[0][gr];
+                    dst[0][sb] = (int16_t)(mp2_dequant(d0, scale) >> 4);
+                    dst[1][sb] = (int16_t)(mp2_dequant(d1, scale) >> 4);
+                    dst[2][sb] = (int16_t)(mp2_dequant(d2, scale) >> 4);
+                    continue;
+                }
+                for (int slot = 0; slot <= band->shared; ++slot) {
+                    int out = band->ch + slot;
+                    uint32_t scale = band->scale[slot][gr];
                     int32_t x = mp2_dequant(d0, scale);
                     int32_t y = mp2_dequant(d1, scale);
                     int32_t z = mp2_dequant(d2, scale);
