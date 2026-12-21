@@ -7,10 +7,21 @@ gcc -O2 -Wall -fsanitize=undefined,bounds -fno-sanitize-recover=all \
     -ffunction-sections -Wl,--gc-sections -DMPEGA_LIBRARY_BUILD -Isrc \
     tests/prefix.c src/mp3_huff_t*.c -o build/prefix
 build/prefix
+gcc -O2 -Wall -fsanitize=undefined,bounds -fno-sanitize-recover=all -Isrc \
+    tests/switched.c src/mp3_huffman.c src/mp3_huff_t*.c -o build/switched
+build/switched
+gcc -O2 -Wall -fsanitize=undefined,bounds -fno-sanitize-recover=all -Isrc \
+    tests/short.c src/mp3_huffman_dequant.c src/mp3_pow43*.c -lm -o build/short
+build/short
 git archive 7f23c9f Makefile src | tar -x -C build/base
-cp src/mp2_tables.h src/mp3_huffman_dequant.c src/mp3_huff_t21_33.c build/base/src/
+cp src/mp2_tables.h src/mp3_huff_t21_33.c build/base/src/
+# Full 576-line short-block loop, before the sparse optimization.
+git show 8967afd:src/mp3_huffman_dequant.c > build/base/src/mp3_huffman_dequant.c
 # Keep the C caller matched to the legacy count1 assembly ABI.
 git show e3c9b16:src/mp3_huffman.c > build/base/src/mp3_huffman.c
+# Apply the same two-codebook correction to the historical comparison build.
+sed -i 's/region2_start = sfBandIndex_l\[sri\]\[r2_idx\];/region2_start = gi->window_switching_flag ? 576 : sfBandIndex_l[sri][r2_idx];/' build/base/src/mp3_huffman.c
+grep -q 'region2_start = gi->window_switching_flag' build/base/src/mp3_huffman.c
 # The reference keeps its 6-bit lookup and matching assembly.
 sed -i 's/(32 - HUFF_BITS)/26/g' build/base/src/mp3_huffman.c
 cp Makefile build/fast/

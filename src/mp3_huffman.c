@@ -215,16 +215,11 @@ int huffman_decode_granule(BitReader *br, GranuleInfo *gi, int32_t is[576])
 
     /* 5. Compute region1_start and region2_start */
     int region1_start, region2_start;
-    if (gi->window_switching_flag && gi->block_type == 2) {
-        if (gi->mixed_block_flag) {
-            int r1_idx = gi->region0_count + 1;
-            if (r1_idx > 22) r1_idx = 22;
-            region1_start = sfBandIndex_l[sri][r1_idx];
-            region2_start = 576;
-        } else {
-            region1_start = 36;
-            region2_start = 576;
-        }
+    /* MPEG-1 switched blocks (start, short and stop) transmit only
+       two codebooks. The second covers all pairs after line 35. */
+    if (gi->window_switching_flag) {
+        region1_start = 36;
+        region2_start = 576;
     } else {
         int r1_idx = gi->region0_count + 1;
         int r2_idx = r1_idx + gi->region1_count + 1;

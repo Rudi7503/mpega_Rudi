@@ -277,21 +277,21 @@ void dequantize_samples_q18(const int32_t is[576], int32_t xr_q18[576], const Gr
 #else
         memset(xr_q18, 0, 576 * sizeof(int32_t));
 #endif
+        /* Huffman liefert nur [0,nz_end). Das Ziel ist bereits genullt.
+           Die Grenze gilt vor dem Umsortieren, nicht fuer den Zielindex. */
         int i = 0;
-        for (int sfb = 0; sfb < 13; sfb++) {
+        for (int sfb = 0; sfb < 13 && i < nz_end; ++sfb) {
             int start = sf_s_table[sfb];
             int width = sf_s_table[sfb + 1] - start;
-            for (int w = 0; w < 3; w++) {
+            for (int w = 0; w < 3 && i < nz_end; ++w) {
                 int q = base_q - 8 * gi->subblock_gain[w] - (gi->scalefac_s[sfb][w] << sf_shift);
-                int target_base = (start / 6) * 18 + (start % 6) * 3 + w;
-                for (int j = 0; j < width; j++) {
-                    if (i < 576) {
-                        int32_t v = is[i++];
-                        if (v != 0 && target_base < 576) {
-                            xr_q18[target_base] = dequant_val_q18_int(v, q);
-                        }
-                        target_base += 3;
-                    }
+                int dst = 3 * start + w;
+                int end = i + width;
+                if (end > nz_end) end = nz_end;
+                /* Pro Fenster jede dritte Linie, maximal 3 * 191 + 2. */
+                for (; i < end; ++i, dst += 3) {
+                    int32_t v = is[i];
+                    if (v) xr_q18[dst] = dequant_val_q18_int(v, q);
                 }
             }
         }

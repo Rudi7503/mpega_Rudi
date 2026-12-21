@@ -43,7 +43,7 @@ Nach den beiden kurzen Läufen war der A6000 über das Netzwerk nicht mehr errei
 
 - Zehn erzeugte Dateien und 18 vollständige Vergleiche einschließlich erzwungener Mono-Ausgabe. Identische PCM-Samples und Framezahlen, Schutzwerte intakt. Beim MP2-Vergleich vor der Synthese waren 9.453.312 Bytes identisch. 577 Restlängen und 39.952 Huffman-Symbole wurden gegen C-Erwartungswerte auf Hardware geprüft.
 - FFmpeg 7.0.2 liefert die unabhängige s16be-Referenz. Die Korrelation bei MPEG-2 Layer II mit 22,05 kHz stieg nach Korrektur der ersten vier Subbänder von −0,009566 auf 0,999902. Für MP3 wurden die Skalenbandgrenzen bei 32 und 48 kHz, die Antialias-Koeffizienten, Tabelle 0 und die vierstelligen count1-Masken korrigiert. Gegenprüfung mit den Tabellen in libmpg123 aus dem lokalen SDL_mixer-Archiv.
-- Die MP3-Impulsfolge bleibt mit Korrelation 0,963203 und maximal 4082 LSB Differenz zur unabhängigen Referenz auffällig. Beide Stille-Dateien liefern exakte Nullen. Die A/B-Bitgleichheit gilt für die Optimierungen gegenüber der korrigierten Basis.
+- Die MP3-Impulsfolge dieses Hardwarestands bleibt mit Korrelation 0,963203 und maximal 4082 LSB Differenz zur unabhängigen Referenz auffällig. [Analyse und Korrektur im Hosttest](impulse.md). Beide Stille-Dateien liefern exakte Nullen. Die A/B-Bitgleichheit gilt für die Optimierungen gegenüber der korrigierten Basis.
 
 ## Profil der Decoderstufen
 
