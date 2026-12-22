@@ -29,6 +29,8 @@ Der [Grenztest](../../tests/u3.c) vergleicht alle 512 Muster bei 16 Bitpositione
 
 **Keine Übernahme.** MP2 verfehlt normal die Schwelle von vier Siegen. Die Schwankung des unveränderten MP3-Algorithmus zeigt, dass sich die Unterschiede nicht allein der MP2-Tabelle zuschreiben lassen. 57 bzw. 90 Ticks sind Ergebnisse einer einzelnen Anordnung. Im [Harness v5](https://github.com/Rudi7503/my_crossdev/blob/main/68080-db/46-a6000-audio.md) sinkt der isolierte Aufwand mit einer bereits warmen Tabellenzeile von 14 auf 13 Takte. Das Modell erfasst keine Bitpuffer-Nachfüllung und keine wechselnden Tabellenzeilen.
 
+Der [Folgetest mit fester Speicherbelegung](../fixed/README.md) prüft den Leseweg innerhalb einer einzelnen Library. Dort bleiben die Filterbank und die innere Entpackschleife identisch.
+
 ## Wiederholen
 
 ```sh

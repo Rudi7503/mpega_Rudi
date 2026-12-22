@@ -2,7 +2,7 @@
 
 21.12.2026 · A6000 UniCorn, Core 12900, 99 MHz · [Patch gegen 5358ec4](dct.patch) · [Lesefassung mit aufgelösten Makros](filterbank-expanded.s)
 
-**Die isolierte Folge ist schneller. Die Änderung bleibt ein Versuch.** Der komplette Decoder zeigt bei vertauschter Ladereihenfolge keinen stabilen Vorteil. Die Zeitwerte der ersten Reihe hängen stark davon ab, welcher Testplatz die Variante enthält.
+**Die isolierte Folge ist schneller. Die Änderung bleibt ein Versuch.** Der [Folgetest mit fester Speicherbelegung](../fixed/README.md) vom 22.12.2026 zeigt bei identischen Adressen 18 Siege in 20 Paaren. Der komplette Decoder mit zwei separat geladenen Libraries zeigt bei vertauschter Ladereihenfolge keinen stabilen Vorteil. Die Zeitwerte der ersten Reihe hängen stark davon ab, welcher Testplatz die Variante enthält.
 
 ## Zwei Permutationen weniger
 

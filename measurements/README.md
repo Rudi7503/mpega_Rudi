@@ -1,4 +1,4 @@
-# A6000 · Stand 21.12.2026
+# A6000 · Stand 22.12.2026
 
 [Library](../README.md) · [Q16-Direktvergleich](q16/README.md) · [Rohdaten-Auswertung](q16/summary.txt) · [Stufenprofil](q16/after/summary.txt)
 
@@ -36,6 +36,8 @@ Die folgenden Zyklusänderungen stammen aus getrennten Vergleichen mit jeweils e
 | [Kompakte Varianten](compact/README.md) | 4.800 bzw. 3.960 gegenüber 3.616 Codebytes. Alle 16 Vergleiche langsamer. |
 
 ## Folgetests und Messbedingungen
+
+Der [Test mit fester Codeadresse vom 22.12.2026](fixed/README.md) isoliert den Effekt der gespiegelten DCT32. Die Zyklen sinken bei MP2 um 0,223–0,243 % und bei MP3 um 0,082–0,106 %. Die Tickmediane der DCT32 bleiben gleich. Die [MP2-Tabelle](fixed/u3/summary.txt) spart separat rund 1,9 % bei fester Speicherbelegung. Die Versuchsbibliothek verwendet einen statischen Stream und einen indirekten Aufruf. Die Tabelle oben bleibt der Stand der ausgelieferten Library.
 
 Die [direkte Spiegelung in der DCT32](dctmirror/README.md) spart zwei Befehle und im isolierten Ausschnitt drei Takte. Die vollständige Kontrollmessung verliert bei umgekehrter Ladereihenfolge vier von fünf Paaren pro Codec. Die [MP2-Zählung und der 9-Bit-Versuch](bands/README.md) untersuchen die häufigste ungruppierte Breite.
 

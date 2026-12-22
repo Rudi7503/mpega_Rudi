@@ -1,6 +1,6 @@
 # A6000 – Optimierungsplan für MP2 und MP3
 
-Stand 21.12.2026 · UniCorn, Core 12900, 99 MHz · [Direktvergleich und Messhistorie](../measurements/README.md)
+Stand 22.12.2026 · UniCorn, Core 12900, 99 MHz · [Direktvergleich und Messhistorie](../measurements/README.md)
 
 ## Zielerreichung
 
@@ -21,8 +21,8 @@ Beide Ziele sind erreicht. Die historischen Werte ersetzen keinen direkten A/B-L
 
 ## Nächste Schritte in Prioritätsreihenfolge
 
-1. **Messbedingungen kontrollieren.** Gleiche Namenslänge und den gemeinsamen Zielpuffer für Zeitmessungen beibehalten. In jedem Lauf zusätzlich Library-Basis, Stream-, Ring- und PCM-Adressen außerhalb des Zeitintervalls protokollieren. Die [erste A/A-Kontrolle](../measurements/control/README.md) ergab bis zu 0,809 % Differenz. Sie mit wechselnder Messreihenfolge und tatsächlichen Codeadressen wiederholen. Erst danach kleine Unterschiede erneut prüfen.
-2. **MP2-Entpacken.** Den Neun-Bit-Zugriff mit drei direkten Extraktionen ohne Zusatztabelle testen. Die vorhandenen 40.960 Grenzfälle und den Vergleich der Subbanddaten wiederholen. Mono, Joint Stereo und 22,05 kHz einbeziehen.
+1. **Messbedingungen.** [Feste Adressen und A/A-Kontrolle](../measurements/fixed/README.md) sind geprüft. Die DCT-Spiegelung kostet im Test zusätzliche Komplexität und spart je 30 Sekunden Musik unter 3 ms Decoderzeit. Keine weitere Runde für diese Variante. Das Verfahren für deutlich größere Änderungen aufbewahren.
+2. **MP2-Entpacken.** Der [9-Bit-Versuch mit einem Stream](../measurements/fixed/README.md) gewinnt 10/10 Paare bei rund 1,9 % weniger Zyklen. Als Kandidat aufbewahren. Vor einer Übernahme den Nutzen bei anderen Bitraten und Bandverteilungen im direkten Library-Pfad bestimmen.
 3. **MP3.** In der [IMDCT36](../src/mp3_imdct_ammx.s) die gemeinsame Suche nach Schiebweite und letztem aktiven Sechserblock prüfen. Überhang, Start-, Stopp-, kurze und gemischte Blöcke testen. Vor weiteren Spezialpfaden Huffman-Rückfälle, Escape-Werte, Nullen und ±1 bei der Dequantisierung zählen.
 4. **Gesamtvergleich.** Die kombinierte Library gegen ed86bf8 in wechselnden Speicherlagen und beiden Ladereihenfolgen messen. Für jede weitere Einzeländerung den aktuellen Q16-Stand als Kontrolle mitführen.
 5. **Arne.** Pro Codec 30 Minuten Musik bei Lautstärke 128 pro Kanal. Aussetzer, verlorene Frames und Speicherverbrauch vorher und nachher dokumentieren. RAM-Testdateien entfernen. Die installierte Systembibliothek bleibt unverändert.
